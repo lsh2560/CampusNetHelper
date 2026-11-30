@@ -93,7 +93,7 @@ internal static class DesktopInteractionVerify
         Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
         using (var w = new DashboardWindow(false))
         {
-            w.StartPosition = FormStartPosition.Manual; w.Location = new Point(80, 80); w.Size = new Size(1280, 820);
+            w.StartPosition = FormStartPosition.Manual; w.Location = new Point(80, 80); w.Size = UiScale.Sz(1280, 820);
             w.Text = "校园网助手 UI 自动测试（示例数据）";
             w.Show(); Seed(w); Pump();
             if (args.Contains("--ui-host"))
@@ -124,7 +124,7 @@ internal static class DesktopInteractionVerify
             }
             foreach (int width in new[] { 1120, 1280, 1500, 1780 })
             {
-                w.Size = new Size(width, 900); Pump();
+                w.Size = UiScale.Sz(width, 900); Pump();
                 string[] downloads = { "17.0 KB/s", "1023.9 KB/s", "1023.9 MB/s", "1023.9 GB/s" };
                 string[] latencies = { "4 ms", "999 ms", "无响应", "12 ms" };
                 string[] signals = { "-52 dBm", "-100 dBm", "有线", "85%" };
@@ -155,7 +155,7 @@ internal static class DesktopInteractionVerify
             WindowBehavior.ToggleMaximize(w); Pump();
             Check(w.WindowState == FormWindowState.Maximized && w.Padding.Left == 0, "Maximized layout retains resize gutter");
             WindowBehavior.ToggleMaximize(w); Pump();
-            Check(w.WindowState == FormWindowState.Normal && w.Padding.Left == 8, "Restored window lost resize gutter");
+            Check(w.WindowState == FormWindowState.Normal && w.Padding.Left == UiScale.Px(8), "Restored window lost resize gutter");
             w.Close();
         }
         File.WriteAllText(Path.Combine(output, "desktop-layout-results.txt"), "PASS " + checks + " metric/layout/native-hit checks. Real input is covered separately by ui-tests.ps1.");

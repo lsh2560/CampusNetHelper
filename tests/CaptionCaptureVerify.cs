@@ -62,7 +62,7 @@ internal static class CaptionCaptureVerify
         using (var window = new DashboardWindow(false))
         {
             window.ShowInTaskbar = false; window.StartPosition = FormStartPosition.Manual;
-            window.Location = new Point(-20000, -20000); window.Size = new Size(1280, 900);
+            window.Location = new Point(-20000, -20000); window.Size = UiScale.Sz(1280, 900);
             window.Show(); Pump();
             Control minimize = Descendants(window).Single(c => c.Text == "−");
             Control maximize = Descendants(window).Single(c => c.Text == "□");

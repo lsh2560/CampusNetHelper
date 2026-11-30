@@ -186,7 +186,7 @@ internal static class CampusStabilityVerify
             for (int i = 0; i < 30; i++) view.Monitor.Log.Add(Sample(i, i == 20 ? 90 : 3, 8)); view.RefreshSnapshot();
             foreach (int width in new[] { 540, 720, 1000 })
             {
-                form.Size = new Size(width, 660); Pump(30);
+                form.Size = UiScale.Sz(width, 660); Pump(30);
                 foreach (var action in All(view).Where(c => c is FlatAction || c is CheckBox)) Check(action.Bounds.Left >= 0 && action.Bounds.Right <= action.Parent.ClientSize.Width && action.Bottom <= action.Parent.ClientSize.Height,
                     "Monitoring action fits at " + width + ": " + action.Name);
                 using (var bitmap = new Bitmap(form.Width, form.Height)) { form.DrawToBitmap(bitmap, form.ClientRectangle); bitmap.Save(Path.Combine(output, "stability-" + width + ".png")); }

@@ -133,9 +133,11 @@ internal sealed class FlatAction : AntdUI.Button
 
         // Face: 1px side margin and 2px below for the contact shadow. Pressing
         // sinks the face by 1px and pulls it in slightly, like a real key.
-        int sink = (int)Math.Round(p);
-        int squeeze = (int)Math.Round(p * Math.Min(3, Width * .012));
-        Rectangle face = new Rectangle(1 + squeeze, 1 + sink, Math.Max(1, Width - 3 - 2 * squeeze), Math.Max(1, Height - 4));
+        // Radius is logical, like every other layout value; it is scaled here.
+        int radius = UiScale.Px(Radius), unit = UiScale.Px(1);
+        int sink = (int)Math.Round(p * unit);
+        int squeeze = (int)Math.Round(p * Math.Min(UiScale.Px(3), Width * .012));
+        Rectangle face = new Rectangle(unit + squeeze, unit + sink, Math.Max(1, Width - 3 * unit - 2 * squeeze), Math.Max(1, Height - 4 * unit));
 
         Color fill, border, text, icon;
         if (!live)
@@ -164,13 +166,13 @@ internal sealed class FlatAction : AntdUI.Button
             double lift = (1 - p);
             Color tint = primary ? SurfaceColor.Blue : Color.FromArgb(16, 28, 54);
             int a1 = (int)((primary ? 34 + 26 * h : 12 + 8 * h) * lift);
-            using (var shadow = CardPanel.MakePath(new Rectangle(face.X, face.Y + 2, face.Width, face.Height), Radius))
+            using (var shadow = CardPanel.MakePath(new Rectangle(face.X, face.Y + 2 * unit, face.Width, face.Height), radius))
             using (var brush = new SolidBrush(Color.FromArgb(Math.Max(0, a1), tint))) g.FillPath(brush, shadow);
             if (primary)
-                using (var wide = CardPanel.MakePath(new Rectangle(face.X + 1, face.Y + 3, face.Width - 2, face.Height - 1), Radius))
+                using (var wide = CardPanel.MakePath(new Rectangle(face.X + unit, face.Y + 3 * unit, face.Width - 2 * unit, face.Height - unit), radius))
                 using (var brush = new SolidBrush(Color.FromArgb((int)((10 + 18 * h) * lift), tint))) g.FillPath(brush, wide);
         }
-        using (var path = CardPanel.MakePath(face, Radius))
+        using (var path = CardPanel.MakePath(face, radius))
         using (var brush = new SolidBrush(fill))
         using (var pen = new Pen(border))
         { g.FillPath(brush, path); g.DrawPath(pen, path); }
@@ -179,32 +181,33 @@ internal sealed class FlatAction : AntdUI.Button
             // A hairline of light along the top edge gives the face a little
             // thickness without turning it into a glossy gradient.
             using (var hi = new Pen(Color.FromArgb((int)(46 * (1 - p * 2)), Color.White)))
-                g.DrawLine(hi, face.X + Radius * .8F, face.Y + 1, face.Right - Radius * .8F, face.Y + 1);
+                g.DrawLine(hi, face.X + radius * .8F, face.Y + 1, face.Right - radius * .8F, face.Y + 1);
         }
 
-        Rectangle textArea = new Rectangle(9, sink, Math.Max(1, Width - 18), Math.Max(1, Height - 2));
+        int pad = UiScale.Px(9);
+        Rectangle textArea = new Rectangle(pad, sink, Math.Max(1, Width - 2 * pad), Math.Max(1, Height - 2 * unit));
         UiSymbol symbol = Symbol;
         bool spinnerOnly = busy && symbol == UiSymbol.None;
         if (StackedSymbol)
         {
-            const int tile = 30, iconSize = 18;
-            var plate = new Rectangle((Width - tile) / 2, 7 + sink, tile, tile);
-            using (var platePath = CardPanel.MakePath(plate, 9))
+            int tile = UiScale.Px(30), iconSize = UiScale.Px(18);
+            var plate = new Rectangle((Width - tile) / 2, UiScale.Px(7) + sink, tile, tile);
+            using (var platePath = CardPanel.MakePath(plate, UiScale.Px(9)))
             using (var brush = new SolidBrush(Color.FromArgb(live ? (int)(20 + 18 * h + 14 * p) : 10, live ? SurfaceColor.Blue : SurfaceColor.DisabledText)))
                 g.FillPath(brush, platePath);
             var glyph = new RectangleF(plate.X + (tile - iconSize) / 2F, plate.Y + (tile - iconSize) / 2F, iconSize, iconSize);
             if (busy) DrawSpinner(g, glyph, icon); else UiSymbols.Draw(g, symbol, glyph, live ? icon : text);
-            textArea = new Rectangle(4, plate.Bottom + 2, Math.Max(1, Width - 8), Math.Max(1, Height - plate.Bottom - 6));
+            textArea = new Rectangle(UiScale.Px(4), plate.Bottom + UiScale.Px(2), Math.Max(1, Width - UiScale.Px(8)), Math.Max(1, Height - plate.Bottom - UiScale.Px(6)));
         }
         else if (symbol != UiSymbol.None || busy)
         {
-            int iconSize = 17;
-            int textWidth = Math.Min(Math.Max(0, Width - 54), TextRenderer.MeasureText(g, Text, Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width);
-            int groupLeft = Math.Max(12, (Width - textWidth - iconSize - 9) / 2);
-            var glyph = new RectangleF(groupLeft, (Height - 2 - iconSize) / 2F + sink, iconSize, iconSize);
+            int iconSize = UiScale.Px(17), gap = UiScale.Px(9);
+            int textWidth = Math.Min(Math.Max(0, Width - UiScale.Px(54)), TextRenderer.MeasureText(g, Text, Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width);
+            int groupLeft = Math.Max(UiScale.Px(12), (Width - textWidth - iconSize - gap) / 2);
+            var glyph = new RectangleF(groupLeft, (Height - 2 * unit - iconSize) / 2F + sink, iconSize, iconSize);
             if (busy) DrawSpinner(g, glyph, primary ? text : SurfaceColor.Blue);
             else UiSymbols.Draw(g, symbol, glyph, primary || !live ? text : icon);
-            textArea = new Rectangle(groupLeft + iconSize + 9, sink, Math.Max(1, Width - groupLeft - iconSize - 18), Math.Max(1, Height - 2));
+            textArea = new Rectangle(groupLeft + iconSize + gap, sink, Math.Max(1, Width - groupLeft - iconSize - 2 * gap), Math.Max(1, Height - 2 * unit));
         }
         TextFormatFlags flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis;
         if ((symbol != UiSymbol.None || spinnerOnly) && !StackedSymbol) flags = (flags & ~TextFormatFlags.HorizontalCenter) | TextFormatFlags.Left | TextFormatFlags.NoPadding;
@@ -214,18 +217,19 @@ internal sealed class FlatAction : AntdUI.Button
         if (Focused && ShowFocusCues && Enabled)
         {
             // Two-tone ring readable on both the blue and the white face.
-            using (var ring = CardPanel.MakePath(Rectangle.Inflate(face, -2, -2), Math.Max(2, Radius - 2)))
-            using (var pen = new Pen(primary ? Color.FromArgb(200, Color.White) : Color.FromArgb(150, SurfaceColor.Blue), 1.6F))
+            using (var ring = CardPanel.MakePath(Rectangle.Inflate(face, -2 * unit, -2 * unit), Math.Max(2, radius - 2 * unit)))
+            using (var pen = new Pen(primary ? Color.FromArgb(200, Color.White) : Color.FromArgb(150, SurfaceColor.Blue), UiScale.Stroke(1.6F)))
                 g.DrawPath(pen, ring);
         }
     }
 
     private static void DrawSpinner(Graphics g, RectangleF bounds, Color color)
     {
-        var r = RectangleF.Inflate(bounds, -1.5F, -1.5F);
-        using (var track = new Pen(Color.FromArgb(60, color), 2F)) g.DrawEllipse(track, r);
+        float inset = UiScale.Px(1.5F), stroke = UiScale.Stroke(2F);
+        var r = RectangleF.Inflate(bounds, -inset, -inset);
+        using (var track = new Pen(Color.FromArgb(60, color), stroke)) g.DrawEllipse(track, r);
         float start = UiMotion.Enabled ? (Environment.TickCount % 900) / 900F * 360F : 0;
-        using (var arc = new Pen(color, 2F) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round })
+        using (var arc = new Pen(color, stroke) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round })
             g.DrawArc(arc, r, start, 100);
     }
     protected override void Dispose(bool disposing)
@@ -266,7 +270,7 @@ internal sealed class ModernSwitch : AntdUI.Switch
     public ModernSwitch()
     {
         AppUiTheme.Initialize();
-        Size = new Size(52, 28); Fill = UiColor.Blue; FillHover = SurfaceColor.BlueHover; WaveSize = 0;
+        Size = UiScale.Sz(52, 28); Fill = UiColor.Blue; FillHover = SurfaceColor.BlueHover; WaveSize = 0;
         Cursor = Cursors.Hand; TabStop = true; AccessibleRole = AccessibleRole.CheckButton;
         CheckedChanged += delegate { if (Changed != null) Changed(this, EventArgs.Empty); };
     }

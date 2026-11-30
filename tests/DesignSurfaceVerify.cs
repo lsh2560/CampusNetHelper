@@ -41,7 +41,7 @@ internal static class DesignSurfaceVerify
             Field<WindowCaptionPanel>(w, "captionBar").Controls.Add(new Label { Text = "界面预览 · 独立测试数据", Bounds = new Rectangle(18, 4, 400, 27), BackColor = SurfaceColor.Canvas, ForeColor = SurfaceColor.Muted, Font = new Font("Microsoft YaHei UI", 9.5f) });
             foreach (Size size in new[] { new Size(1000, 640), new Size(1280, 820), new Size(1640, 924), new Size(1920, 1040) })
             {
-                w.Size = size;
+                w.Size = UiScale.Sz(size.Width, size.Height);
                 foreach (string name in DashboardWindow.NavigationPages)
                 {
                     Page(w, name); Pump(300);
@@ -63,7 +63,7 @@ internal static class DesignSurfaceVerify
                         var lines = Field<Label[]>(w, "recentLines");
                         string[] samples = { "17:22    预览样例：网络正常", "17:22    预览样例：认证服务器响应不稳定，未做处理", "17:20    预览样例：已登录校园网", "17:18    预览样例：账号已保存", "17:15    预览样例：自动保持在线已启动" };
                         for (int i = 0; i < lines.Length; i++) { lines[i].Text = samples[i]; lines[i].ForeColor = i == 1 ? Color.FromArgb(154, 95, 18) : UiColor.Ink; }
-                        Check(Field<CardPanel>(w, "hero").Width <= 1040, "Home content keeps a readable maximum width: " + size);
+                        Check(Field<CardPanel>(w, "hero").Width <= UiScale.Px(1040), "Home content keeps a readable maximum width: " + size);
                     }
                     if (name == DashboardWindow.CheckupPage)
                     {

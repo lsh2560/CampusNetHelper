@@ -48,7 +48,7 @@ internal static class UiExperienceVerify
         using (var w = new DashboardWindow(false))
         {
             w.Text = "稳连 交互验证（独立数据）";
-            w.StartPosition = FormStartPosition.Manual; w.Location = new Point(40, 30); w.Size = new Size(1500, 1000);
+            w.StartPosition = FormStartPosition.Manual; w.Location = new Point(40, 30); w.Size = UiScale.Sz(1500, 1000);
             if (!args.Contains("--ui-host")) w.Location = new Point(-20000, -20000);
             Check(w.Opacity == 0, "Initial window remains unexposed until the complete first frame is prepared");
             w.Show(); Pump(50); watch.Stop();
@@ -124,7 +124,7 @@ internal static class UiExperienceVerify
             Check(w.Opacity == 1, "Restored complete frame returns to full opacity");
             foreach (var size in new[] { new Size(1120,720), new Size(1280,820), new Size(1500,1000), new Size(1780,1000) })
             {
-                w.Size = size;
+                w.Size = UiScale.Sz(size.Width, size.Height);
                 foreach (string page in DashboardWindow.NavigationPages)
                 {
                     Page(w,page); Pump(100);
@@ -133,7 +133,7 @@ internal static class UiExperienceVerify
                     Capture(w, Path.Combine(output, "page-" + Array.IndexOf(pages,page) + "-" + size.Width + "x" + size.Height + ".png"));
                 }
             }
-            w.Size = new Size(1500,1000);
+            w.Size = UiScale.Sz(1500, 1000);
             foreach (string page in pages) { Page(w,page); Pump(80); }
             Page(w,DashboardWindow.HomePage); Pump(250); GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
             int gdiBefore = GetGuiResources(Process.GetCurrentProcess().Handle,0);

@@ -92,17 +92,19 @@ internal static class UiSurface
                     var card = child as CardPanel;
                     if (card == null || !card.Visible || !card.Elevated || card.Width < 8 || card.Height < 8) continue;
                     Rectangle r = card.Bounds;
-                    if (!Rectangle.Inflate(r, 12, 14).IntersectsWith(e.ClipRectangle)) continue;
+                    if (!Rectangle.Inflate(r, UiScale.Px(12), UiScale.Px(14)).IntersectsWith(e.ClipRectangle)) continue;
                     DrawElevation(g, r, card.Radius);
                 }
             }
             finally { g.Restore(state); }
         };
     }
+    // radius is logical (the card's Radius); the shadow scales with the display.
     internal static void DrawElevation(Graphics g, Rectangle r, int radius)
     {
+        radius = UiScale.Px(radius);
         // Ambient: wide, very faint. Key: tight, slightly darker, offset down.
-        int[] spread = { 8, 5, 2 }; int[] alpha = { 4, 6, 9 };
+        int[] spread = { UiScale.Px(8), UiScale.Px(5), UiScale.Px(2) }; int[] alpha = { 4, 6, 9 };
         for (int i = 0; i < spread.Length; i++)
         {
             var layer = new Rectangle(r.X - spread[i] / 2, r.Y + spread[i] / 2, r.Width + spread[i] - 1, r.Height + spread[i] / 2 - 1);
@@ -278,7 +280,7 @@ internal sealed class SurfacePanel : BufferedPanel
     protected override void OnPaint(PaintEventArgs e)
     {
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using (var path = CardPanel.MakePath(new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1)), Radius))
+        using (var path = CardPanel.MakePath(new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1)), UiScale.Px(Radius)))
         using (var b = new SolidBrush(Fill)) using (var p = new Pen(Edge)) { e.Graphics.FillPath(b, path); e.Graphics.DrawPath(p, path); }
         base.OnPaint(e);
     }
@@ -286,7 +288,7 @@ internal sealed class SurfacePanel : BufferedPanel
 
 internal sealed class StatePill : Label
 {
-    internal Rectangle TextBounds { get { return new Rectangle(27, 0, Math.Max(0, Width - 32), Height); } }
+    internal Rectangle TextBounds { get { return new Rectangle(UiScale.Px(27), 0, Math.Max(0, Width - UiScale.Px(32)), Height); } }
     internal string DisplayText
     {
         get { using (Graphics graphics = CreateGraphics()) return DisplayValue(graphics); }
@@ -294,7 +296,7 @@ internal sealed class StatePill : Label
     private string DisplayValue(IDeviceContext graphics)
     {
             string value = Text.TrimStart('●', ' ');
-            if (Width < 145) {
+            if (Width < UiScale.Px(145)) {
                 if (value.Contains("适配器已连接")) value = "已连接";
                 else if (value.Contains("连接未就绪")) value = "未就绪";
                 else if (value.Contains("读取")) value = "读取中";
@@ -311,7 +313,8 @@ internal sealed class StatePill : Label
         using (var path = CardPanel.MakePath(new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1)), Height / 2))
         using (var brush = new SolidBrush(Color.FromArgb(18, ForeColor))) e.Graphics.FillPath(brush, path);
         string value = DisplayValue(e.Graphics);
-        using (var dot = new SolidBrush(ForeColor)) e.Graphics.FillEllipse(dot, 12, Height / 2 - 4, 8, 8);
+        int d = UiScale.Px(8);
+        using (var dot = new SolidBrush(ForeColor)) e.Graphics.FillEllipse(dot, UiScale.Px(12), (Height - d) / 2, d, d);
         TextRenderer.DrawText(e.Graphics, value, Font, TextBounds, ForeColor,
             TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
     }
@@ -325,16 +328,21 @@ internal sealed class TimelineLabel : Label
         string value = Text.TrimStart('●', ' ');
         Color dot = value.Contains("成功") || value.Contains("在线") ? SurfaceColor.Green : ForeColor.ToArgb() == UiColor.Ink.ToArgb() ? SurfaceColor.Blue : ForeColor;
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using (var p = new Pen(SurfaceColor.Border, 1.5F)) e.Graphics.DrawLine(p, 7, 0, 7, Height);
-        using (var halo = new SolidBrush(Color.FromArgb(36, dot))) e.Graphics.FillEllipse(halo, 1, Height / 2 - 6, 12, 12);
-        using (var b = new SolidBrush(dot)) e.Graphics.FillEllipse(b, 4, Height / 2 - 3, 6, 6);
+        float axis = UiScale.Px(7F), halo = UiScale.Px(12F), core = UiScale.Px(6F);
+        using (var p = new Pen(SurfaceColor.Border, UiScale.Stroke(1.5F))) e.Graphics.DrawLine(p, axis, 0, axis, Height);
+        using (var brush = new SolidBrush(Color.FromArgb(36, dot))) e.Graphics.FillEllipse(brush, axis - halo / 2, (Height - halo) / 2, halo, halo);
+        using (var b = new SolidBrush(dot)) e.Graphics.FillEllipse(b, axis - core / 2, (Height - core) / 2, core, core);
         var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine;
+        int textLeft = UiScale.Px(28);
         if (value.Length > 12 && value[2] == ':' && value[5] == ':')
         {
-            TextRenderer.DrawText(e.Graphics, value.Substring(0, 8), Font, new Rectangle(28, 0, 78, Height), SurfaceColor.Muted, flags);
-            TextRenderer.DrawText(e.Graphics, value.Substring(8).Trim(), Font, new Rectangle(114, 0, Math.Max(0, Width - 114), Height), ForeColor, flags);
+            // The time column is measured, so it never collides with the message at large scale.
+            int timeWidth = TextRenderer.MeasureText(e.Graphics, "00:00:00", Font, Size.Empty, TextFormatFlags.SingleLine).Width;
+            int messageLeft = textLeft + timeWidth + UiScale.Px(12);
+            TextRenderer.DrawText(e.Graphics, value.Substring(0, 8), Font, new Rectangle(textLeft, 0, timeWidth, Height), SurfaceColor.Muted, flags);
+            TextRenderer.DrawText(e.Graphics, value.Substring(8).Trim(), Font, new Rectangle(messageLeft, 0, Math.Max(0, Width - messageLeft), Height), ForeColor, flags);
         }
-        else TextRenderer.DrawText(e.Graphics, value, Font, new Rectangle(28, 0, Math.Max(0, Width - 28), Height), ForeColor, flags);
+        else TextRenderer.DrawText(e.Graphics, value, Font, new Rectangle(textLeft, 0, Math.Max(0, Width - textLeft), Height), ForeColor, flags);
     }
 }
 
@@ -367,7 +375,8 @@ internal sealed class MetricValueLabel : Label
         Size numberSize = TextRenderer.MeasureText(e.Graphics, number, Font, Size.Empty, flags);
         TextRenderer.DrawText(e.Graphics, number, Font, new Rectangle(0, 0, Math.Min(Width, numberSize.Width), Height), ForeColor, flags);
         int baselineShift = (int)Math.Round(Font.Height * .28F);
-        TextRenderer.DrawText(e.Graphics, unit, unitFont, new Rectangle(numberSize.Width + 4, baselineShift, Math.Max(0, Width - numberSize.Width - 4), Height - baselineShift),
+        int gap = UiScale.Px(4);
+        TextRenderer.DrawText(e.Graphics, unit, unitFont, new Rectangle(numberSize.Width + gap, baselineShift, Math.Max(0, Width - numberSize.Width - gap), Height - baselineShift),
             SurfaceColor.Muted, flags | TextFormatFlags.EndEllipsis);
     }
     protected override void Dispose(bool disposing)
@@ -384,14 +393,20 @@ internal sealed class QualityValueLabel : Label
     protected override void OnPaint(PaintEventArgs e)
     {
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using (var path = CardPanel.MakePath(new Rectangle(0, 0, Width - 1, Height - 1), 8))
+        using (var path = CardPanel.MakePath(new Rectangle(0, 0, Width - 1, Height - 1), UiScale.Px(8)))
         using (var brush = new SolidBrush(SurfaceColor.Pale)) using (var pen = new Pen(SurfaceColor.Border))
         { e.Graphics.FillPath(brush, path); e.Graphics.DrawPath(pen, path); }
-        UiSymbols.Draw(e.Graphics, Symbol, new RectangleF(14, (Height - 22) / 2F, 22, 22), ForeColor);
-        TextRenderer.DrawText(e.Graphics, Caption, Font, new Rectangle(48, 0, 88, Height), SurfaceColor.Ink, TextFormatFlags.VerticalCenter);
-        string value = Text.Replace(Caption, "").Trim();
-        TextRenderer.DrawText(e.Graphics, value, Font, new Rectangle(136, 0, Math.Max(1, Width - 146), Height), SurfaceColor.Muted,
-            TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+        float icon = UiScale.Px(22F);
+        UiSymbols.Draw(e.Graphics, Symbol, new RectangleF(UiScale.Px(14F), (Height - icon) / 2F, icon, icon), ForeColor);
+        // Caption width is measured: a fixed column let the value run into the caption at 150 %.
+        var single = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine;
+        int captionLeft = UiScale.Px(48);
+        int captionWidth = Math.Max(UiScale.Px(56), TextRenderer.MeasureText(e.Graphics, Caption ?? "", Font, Size.Empty, single).Width);
+        TextRenderer.DrawText(e.Graphics, Caption, Font, new Rectangle(captionLeft, 0, captionWidth, Height), SurfaceColor.Ink, single);
+        string value = Text.Replace(Caption ?? "", "").Trim();
+        int valueLeft = captionLeft + captionWidth + UiScale.Px(16);
+        TextRenderer.DrawText(e.Graphics, value, Font, new Rectangle(valueLeft, 0, Math.Max(1, Width - valueLeft - UiScale.Px(12)), Height), SurfaceColor.Muted,
+            single | TextFormatFlags.EndEllipsis);
     }
 }
 
@@ -401,13 +416,14 @@ internal sealed class ConnectionRoute : Control
     internal ConnectionRoute() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true); BackColor = Color.White; TabStop = false; }
     protected override void OnPaint(PaintEventArgs e)
     {
-        int size = Math.Min(34, Height - 4); float y = (Height - size) / 2F;
+        int size = Math.Min(UiScale.Px(34), Height - UiScale.Px(4)); float y = (Height - size) / 2F;
+        int gap = UiScale.Px(6), ring = UiScale.Px(10);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using (var p = new Pen(Verified ? Color.FromArgb(120, SurfaceColor.Green) : SurfaceColor.ControlHover, 1.6F) { DashStyle = DashStyle.Dot })
-            e.Graphics.DrawLine(p, size + 6, Height / 2, Width - size - 6, Height / 2);
+        using (var p = new Pen(Verified ? Color.FromArgb(120, SurfaceColor.Green) : SurfaceColor.ControlHover, UiScale.Stroke(1.6F)) { DashStyle = DashStyle.Dot })
+            e.Graphics.DrawLine(p, size + gap, Height / 2, Width - size - gap, Height / 2);
         UiSymbols.Draw(e.Graphics, UiSymbol.Laptop, new RectangleF(0, y, size, size), SurfaceColor.Faint);
         UiSymbols.Draw(e.Graphics, UiSymbol.Globe, new RectangleF(Width - size, y, size, size), SurfaceColor.Faint);
-        using (var b = new SolidBrush(Verified ? SurfaceColor.GreenTint : SurfaceColor.BlueTint)) e.Graphics.FillEllipse(b, (Width - size - 10) / 2F, y - 5, size + 10, size + 10);
+        using (var b = new SolidBrush(Verified ? SurfaceColor.GreenTint : SurfaceColor.BlueTint)) e.Graphics.FillEllipse(b, (Width - size - ring) / 2F, y - ring / 2F, size + ring, size + ring);
         UiSymbols.Draw(e.Graphics, Verified ? UiSymbol.Check : UiSymbol.Link, new RectangleF((Width - size) / 2F + size * .2F, y + size * .2F, size * .6F, size * .6F), Verified ? SurfaceColor.Green : SurfaceColor.Blue);
     }
 }
@@ -443,7 +459,7 @@ internal sealed class UiCombo : ComboBox
     internal UiCombo()
     {
         DropDownStyle = ComboBoxStyle.DropDownList; DrawMode = DrawMode.OwnerDrawFixed;
-        ItemHeight = 26; MaxDropDownItems = 10; IntegralHeight = false;
+        ItemHeight = UiScale.Px(26); MaxDropDownItems = 10; IntegralHeight = false;
         Font = new Font(UiFont.Family, 10f); ForeColor = SurfaceColor.Ink; BackColor = Color.White;
         Cursor = Cursors.Hand;
     }
@@ -463,7 +479,7 @@ internal sealed class UiCombo : ComboBox
         using (var back = new SolidBrush(selected ? SurfaceColor.BlueTint : Color.White)) e.Graphics.FillRectangle(back, e.Bounds);
         bool current = e.Index == SelectedIndex;
         TextRenderer.DrawText(e.Graphics, GetItemText(Items[e.Index]), Font,
-            new Rectangle(e.Bounds.X + 12, e.Bounds.Y, Math.Max(1, e.Bounds.Width - 20), e.Bounds.Height),
+            new Rectangle(e.Bounds.X + UiScale.Px(12), e.Bounds.Y, Math.Max(1, e.Bounds.Width - UiScale.Px(20)), e.Bounds.Height),
             selected || current ? SurfaceColor.BlueHover : SurfaceColor.Ink,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
     }
@@ -499,17 +515,17 @@ internal sealed class UiCombo : ComboBox
         bool open = DroppedDown, focus = Focused;
         Color fill = !Enabled ? SurfaceColor.Disabled : hot && !open ? Color.FromArgb(250, 251, 253) : Color.White;
         Color edge = !Enabled ? SurfaceColor.Border : open || focus ? SurfaceColor.Blue : hot ? SurfaceColor.ControlHover : SurfaceColor.Control;
-        using (var path = CardPanel.MakePath(face, 7))
+        using (var path = CardPanel.MakePath(face, UiScale.Px(7)))
         using (var brush = new SolidBrush(fill)) using (var pen = new Pen(edge)) { g.FillPath(brush, path); g.DrawPath(pen, path); }
         if ((open || focus) && Enabled)
-            using (var ring = CardPanel.MakePath(Rectangle.Inflate(face, -1, -1), 6))
+            using (var ring = CardPanel.MakePath(Rectangle.Inflate(face, -1, -1), UiScale.Px(6)))
             using (var pen = new Pen(Color.FromArgb(70, SurfaceColor.Blue))) g.DrawPath(pen, ring);
         string text = SelectedIndex >= 0 && SelectedIndex < Items.Count ? GetItemText(Items[SelectedIndex]) : "";
-        TextRenderer.DrawText(g, text, Font, new Rectangle(12, 0, Math.Max(1, Width - 44), Height), Enabled ? SurfaceColor.Ink : SurfaceColor.DisabledText,
+        TextRenderer.DrawText(g, text, Font, new Rectangle(UiScale.Px(12), 0, Math.Max(1, Width - UiScale.Px(44)), Height), Enabled ? SurfaceColor.Ink : SurfaceColor.DisabledText,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-        float cx = Width - 18, cy = Height / 2F, d = open ? -1 : 1;
-        using (var pen = new Pen(Enabled ? (open || hot ? SurfaceColor.Ink : SurfaceColor.Muted) : SurfaceColor.DisabledText, 1.6F) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
-            g.DrawLines(pen, new[] { new PointF(cx - 4.5F, cy - 2.2F * d), new PointF(cx, cy + 2.3F * d), new PointF(cx + 4.5F, cy - 2.2F * d) });
+        float k = UiScale.Factor, cx = Width - UiScale.Px(18F), cy = Height / 2F, d = open ? -1 : 1;
+        using (var pen = new Pen(Enabled ? (open || hot ? SurfaceColor.Ink : SurfaceColor.Muted) : SurfaceColor.DisabledText, UiScale.Stroke(1.6F)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            g.DrawLines(pen, new[] { new PointF(cx - 4.5F * k, cy - 2.2F * k * d), new PointF(cx, cy + 2.3F * k * d), new PointF(cx + 4.5F * k, cy - 2.2F * k * d) });
     }
     [StructLayout(LayoutKind.Sequential)]
     private struct PaintStruct
@@ -540,26 +556,28 @@ internal sealed class UiCheck : CheckBox
     public override Size GetPreferredSize(Size proposed)
     {
         Size text = TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
-        return new Size(text.Width + 34, Math.Max(26, text.Height + 8));
+        return new Size(text.Width + UiScale.Px(34), Math.Max(UiScale.Px(26), text.Height + UiScale.Px(8)));
     }
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
         using (var behind = new SolidBrush(UiSurface.Behind(this))) g.FillRectangle(behind, ClientRectangle);
         double v = mark == null ? (Checked ? 1 : 0) : mark.Value;
-        const int box = 18; int y = (Height - box) / 2;
+        float k = UiScale.Factor;
+        int box = UiScale.Px(18); int y = (Height - box) / 2;
         var r = new Rectangle(1, y, box, box);
         Color accent = Enabled ? SurfaceColor.Blue : SurfaceColor.DisabledText;
         Color fill = UiMotion.Mix(Enabled ? Color.White : SurfaceColor.Disabled, accent, v);
         Color edge = v > .5 ? accent : hot && Enabled ? SurfaceColor.Muted : SurfaceColor.ControlHover;
-        using (var path = CardPanel.MakePath(r, 5)) using (var brush = new SolidBrush(fill)) using (var pen = new Pen(edge, 1.2F))
+        using (var path = CardPanel.MakePath(r, UiScale.Px(5))) using (var brush = new SolidBrush(fill)) using (var pen = new Pen(edge, UiScale.Stroke(1.2F)))
         { g.FillPath(brush, path); g.DrawPath(pen, path); }
         if (v > .05)
-            using (var pen = new Pen(Color.FromArgb((int)(255 * Math.Min(1, v * 1.4)), Color.White), 2F) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
-                g.DrawLines(pen, new[] { new PointF(r.X + 4.5F, r.Y + 9.5F), new PointF(r.X + 7.8F, r.Y + 12.6F), new PointF(r.X + 13.6F, r.Y + 5.8F) });
+            using (var pen = new Pen(Color.FromArgb((int)(255 * Math.Min(1, v * 1.4)), Color.White), UiScale.Stroke(2F)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                g.DrawLines(pen, new[] { new PointF(r.X + 4.5F * k, r.Y + 9.5F * k), new PointF(r.X + 7.8F * k, r.Y + 12.6F * k), new PointF(r.X + 13.6F * k, r.Y + 5.8F * k) });
         if (Focused && ShowFocusCues)
-            using (var ring = CardPanel.MakePath(Rectangle.Inflate(r, 2, 2), 7)) using (var pen = new Pen(Color.FromArgb(110, SurfaceColor.Blue), 2F)) g.DrawPath(pen, ring);
-        TextRenderer.DrawText(g, Text, Font, new Rectangle(box + 10, 0, Math.Max(1, Width - box - 10), Height), Enabled ? ForeColor : SurfaceColor.DisabledText,
+            using (var ring = CardPanel.MakePath(Rectangle.Inflate(r, UiScale.Px(2), UiScale.Px(2)), UiScale.Px(7))) using (var pen = new Pen(Color.FromArgb(110, SurfaceColor.Blue), UiScale.Stroke(2F))) g.DrawPath(pen, ring);
+        int gap = UiScale.Px(10);
+        TextRenderer.DrawText(g, Text, Font, new Rectangle(box + gap, 0, Math.Max(1, Width - box - gap), Height), Enabled ? ForeColor : SurfaceColor.DisabledText,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
     }
     protected override void Dispose(bool disposing) { if (disposing && mark != null) mark.Dispose(); base.Dispose(disposing); }
@@ -575,7 +593,7 @@ internal sealed class UiProgress : ProgressBar
     {
         var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
         using (var behind = new SolidBrush(UiSurface.Behind(this))) g.FillRectangle(behind, ClientRectangle);
-        int h = Math.Max(4, Math.Min(8, Height - 2)); int y = (Height - h) / 2;
+        int h = Math.Max(UiScale.Px(4), Math.Min(UiScale.Px(8), Height - 2)); int y = (Height - h) / 2;
         var track = new Rectangle(0, y, Math.Max(1, Width - 1), h);
         using (var path = CardPanel.MakePath(track, h / 2)) using (var brush = new SolidBrush(SurfaceColor.Border)) g.FillPath(brush, path);
         double ratio = Maximum <= Minimum ? 0 : (Value - Minimum) / (double)(Maximum - Minimum);
@@ -595,25 +613,27 @@ internal sealed class CaptionGlyph : Label
         Color back = BackColor.A == 255 ? BackColor : UiSurface.Behind(this);
         using (var brush = new SolidBrush(back)) g.FillRectangle(brush, ClientRectangle);
         g.SmoothingMode = SmoothingMode.None;
-        float cx = Width / 2F, cy = Height / 2F;
-        using (var pen = new Pen(ForeColor, 1F))
+        int cx = Width / 2, cy = Height / 2;
+        // Glyph geometry follows the display scale like the native caption buttons.
+        int a = UiScale.Px(5), b = UiScale.Px(3), c = UiScale.Px(8), s = UiScale.Px(10);
+        using (var pen = new Pen(ForeColor, (float)Math.Max(1, Math.Round(UiScale.Factor))))
         {
             if (Name == "WindowClose")
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.DrawLine(pen, cx - 5, cy - 5, cx + 5, cy + 5); g.DrawLine(pen, cx + 5, cy - 5, cx - 5, cy + 5);
+                g.DrawLine(pen, cx - a, cy - a, cx + a, cy + a); g.DrawLine(pen, cx + a, cy - a, cx - a, cy + a);
             }
             else if (Name == "WindowMaximize")
             {
                 Form window = FindForm();
                 if (window != null && window.WindowState == FormWindowState.Maximized)
                 {
-                    g.DrawRectangle(pen, (int)cx - 5, (int)cy - 3, 8, 8);
-                    g.DrawLines(pen, new[] { new PointF((int)cx - 3, (int)cy - 3), new PointF((int)cx - 3, (int)cy - 5), new PointF((int)cx + 5, (int)cy - 5), new PointF((int)cx + 5, (int)cy + 3), new PointF((int)cx + 3, (int)cy + 3) });
+                    g.DrawRectangle(pen, cx - a, cy - b, c, c);
+                    g.DrawLines(pen, new[] { new Point(cx - b, cy - b), new Point(cx - b, cy - a), new Point(cx + a, cy - a), new Point(cx + a, cy + b), new Point(cx + b, cy + b) });
                 }
-                else g.DrawRectangle(pen, (int)cx - 5, (int)cy - 5, 10, 10);
+                else g.DrawRectangle(pen, cx - a, cy - a, s, s);
             }
-            else g.DrawLine(pen, (int)cx - 5, (int)cy, (int)cx + 5, (int)cy);
+            else g.DrawLine(pen, cx - a, cy, cx + a, cy);
         }
     }
 }
@@ -636,12 +656,13 @@ internal sealed class UiLink : Label
         bool right = TextAlign == ContentAlignment.MiddleRight || TextAlign == ContentAlignment.TopRight || TextAlign == ContentAlignment.BottomRight;
         var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
         Size size = TextRenderer.MeasureText(e.Graphics, Text, Font, Size.Empty, flags);
-        int textLeft = right ? Math.Max(0, Width - 8 - size.Width) : 8;
+        int inset = UiScale.Px(8);
+        int textLeft = right ? Math.Max(0, Width - inset - size.Width) : inset;
         if (hot)
         {
-            var pill = new Rectangle(Math.Max(0, textLeft - 8), 1, Math.Min(Width - 1, size.Width + 16), Math.Max(1, Height - 3));
+            var pill = new Rectangle(Math.Max(0, textLeft - inset), 1, Math.Min(Width - 1, size.Width + 2 * inset), Math.Max(1, Height - 3));
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var path = CardPanel.MakePath(pill, 6))
+            using (var path = CardPanel.MakePath(pill, UiScale.Px(6)))
             using (var brush = new SolidBrush(down ? Color.FromArgb(218, 229, 252) : SurfaceColor.BlueTint)) e.Graphics.FillPath(brush, path);
         }
         TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(textLeft, 0, Math.Max(1, Width - textLeft), Height), hot ? SurfaceColor.BluePressed : ForeColor, flags);

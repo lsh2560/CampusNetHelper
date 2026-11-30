@@ -74,7 +74,7 @@ internal static class RestoreSurfaceVerify
         using (var w = new DashboardWindow(false))
         {
             w.StartPosition = FormStartPosition.Manual; w.Location = args.Contains("--ui-host") ? new Point(40, 30) : new Point(-20000, -20000);
-            w.Size = new Size(1280, 820); w.Show(); Pump(150);
+            w.Size = UiScale.Sz(1280, 820); w.Show(); Pump(150);
             foreach (string page in args.Contains("--probe") ? new[] { "首页" } : new[] { "首页", "游戏模式", "体检与报告", "设置", "高级工具" })
             {
                 Page(w, page); Pump(250);
@@ -141,7 +141,7 @@ internal static class RestoreSurfaceVerify
             }
             var mode = (ComboBox)All(w).Single(c => c.Name == "SettingsMode"); mode.SelectedIndex = 1;
             Check(mode.SelectedIndex == 1 && mode.FlatStyle == FlatStyle.Standard, "Strategy dropdown remains a usable standard native control");
-            w.Size = new Size(1000, 640); Pump(60); w.Size = new Size(1280, 820); Pump(60);
+            w.Size = UiScale.Sz(1000, 640); Pump(60); w.Size = UiScale.Sz(1280, 820); Pump(60);
             Check(Field<Panel>(w, "content").Width > 900, "Ordinary resizing still lays out the interface after restoration");
             using (var image = new Bitmap(w.Width, w.Height)) { w.DrawToBitmap(image, w.ClientRectangle); image.Save(Path.Combine(output, "preview.png")); }
             Check(original.SequenceEqual(File.ReadAllBytes(AppPaths.Settings)), "Restore tests leave isolated settings unchanged");

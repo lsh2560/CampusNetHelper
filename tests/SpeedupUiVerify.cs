@@ -36,7 +36,7 @@ internal static class SpeedupUiVerify
             window.Show(); Application.DoEvents(); Call(window,"ShowPage","下载与提速");
             var view=(SpeedupView)Get(window,"speedup"); var tabs=(AntdUI.Tabs)Get(view,"tabs");
             foreach (Size size in new[] {new Size(1120,720), new Size(1500,1000)}) {
-                window.Size=size;
+                window.Size=UiScale.Sz(size.Width, size.Height);
                 for (int i=0;i<4;i++) { tabs.SelectedIndex=i; Application.DoEvents();
                     var page=tabs.Pages[i]; if(page.HorizontalScroll.Visible) throw new Exception("Horizontal overflow "+i);
                     CheckActions(page);

@@ -37,7 +37,7 @@ internal static class AntdComponentsVerify
         using (var window = new DashboardWindow(false))
         {
             window.ShowInTaskbar = false; window.StartPosition = FormStartPosition.Manual; window.Location = new Point(-20000, -20000);
-            window.Size = new Size(1500, 1000); window.Show(); Pump();
+            window.Size = UiScale.Sz(1500, 1000); window.Show(); Pump();
             using (var action = new FlatAction { Name = "AccessibleProbe", Text = "可访问操作", Size = new Size(150, 40) })
             {
                 window.Controls.Add(action); action.BringToFront(); Pump();

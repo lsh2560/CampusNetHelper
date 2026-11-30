@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -35,14 +35,14 @@ internal sealed class SpeedupView : UserControl
 
     public SpeedupView()
     {
-        BackColor = UiColor.Canvas; Padding = new Padding(24, 16, 24, 18);
+        BackColor = UiColor.Canvas; Padding = UiScale.Pad(24, 16, 24, 18);
         Font = new Font("Microsoft YaHei UI", 10.5f);
         ForeColor = UiColor.Ink;
         var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiScale.Px(52)));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiScale.Px(42)));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 55));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiScale.Px(56)));
         root.Controls.Add(new Label { Text = "高级工具", Font = new Font(Font.FontFamily, 21, FontStyle.Bold), ForeColor = UiColor.Ink, Dock = DockStyle.Fill, UseCompatibleTextRendering = false }, 0, 0);
         bool virtualLink = NetworkInterface.GetAllNetworkInterfaces().Any(a => a.OperationalStatus == OperationalStatus.Up &&
             (a.Name.IndexOf("clash", StringComparison.OrdinalIgnoreCase) >= 0 || a.Description.IndexOf("wintun", StringComparison.OrdinalIgnoreCase) >= 0));
@@ -53,9 +53,9 @@ internal sealed class SpeedupView : UserControl
         tabs.Padding = Padding.Empty;
         root.Controls.Add(tabs, 0, 2);
         var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2 };
-        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiScale.Px(120)));
         status.Text = "就绪"; status.Dock = DockStyle.Fill; status.ForeColor = UiColor.Ink; status.TextAlign = ContentAlignment.MiddleLeft; status.AutoEllipsis = true; status.UseCompatibleTextRendering = false;
-        stop.Text = "停止任务"; stop.Dock = DockStyle.Fill; stop.Margin = new Padding(2, 9, 2, 5); stop.Enabled = false;
+        stop.Text = "停止任务"; stop.Dock = DockStyle.Fill; stop.Margin = UiScale.Pad(2, 9, 2, 5); stop.Enabled = false;
         StyleButton(stop, false);
         stop.Click += delegate { if (cancellation != null) { cancellation.Cancel(); status.Text = "正在停止，等待当前请求释放…"; stop.Enabled = false; } };
         footer.Controls.Add(status, 0, 0); footer.Controls.Add(stop, 1, 0); root.Controls.Add(footer, 0, 3);
@@ -69,20 +69,21 @@ internal sealed class SpeedupView : UserControl
     }
     private AntdUI.TabPage Page(string title)
     {
-        var page = new AntdUI.TabPage { Text = title, BackColor = Color.White, Padding = new Padding(18, 14, 18, 16), AutoScroll = true };
+        var page = new AntdUI.TabPage { Text = title, BackColor = Color.White, Padding = UiScale.Pad(18, 14, 18, 16), AutoScroll = true };
         tabs.Pages.Add(page); return page;
     }
     private new TableLayoutPanel Layout(AntdUI.TabPage page, params int[] heights)
     {
-        var layout = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 1, AutoSize = false, Height = heights.Sum(), MinimumSize = new Size(0, heights.Sum()) };
-        for (int i = 0; i < heights.Length; i++) layout.RowStyles.Add(new RowStyle(SizeType.Absolute, heights[i]));
+        int total = heights.Sum(h => UiScale.Px(h));
+        var layout = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 1, AutoSize = false, Height = total, MinimumSize = new Size(0, total) };
+        for (int i = 0; i < heights.Length; i++) layout.RowStyles.Add(new RowStyle(SizeType.Absolute, UiScale.Px(heights[i])));
         page.Controls.Add(layout); return layout;
     }
     private static Label Note(string text) { return new Label { Text = text, Dock = DockStyle.Fill, ForeColor = UiColor.Muted, AutoEllipsis = false, TextAlign = ContentAlignment.MiddleLeft, Font = new Font("Microsoft YaHei UI", 10.5f), UseCompatibleTextRendering = false }; }
-    private static FlowLayoutPanel Row() { return new AdaptiveActionRow { Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = new Padding(0, 1, 0, 0) }; }
+    private static FlowLayoutPanel Row() { return new AdaptiveActionRow { Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = UiScale.Pad(0, 1, 0, 0) }; }
     private FlatAction Action(string text, int width, EventHandler click)
     {
-        var button = new FlatAction { Text = text, Width = width, Height = 38 };
+        var button = new FlatAction { Text = text, Width = UiScale.Px(width), Height = UiScale.Px(38) };
         StyleButton(button, text == "测试全部服务器" || text == "开始两轮对比" || text == "开始下载" || text == "应用选中的 DNS");
         button.Click += click; actions.Add(button); return button;
     }
@@ -94,12 +95,12 @@ internal sealed class SpeedupView : UserControl
     }
     private static ComboBox Choice(params object[] values)
     {
-        var combo = new UiCombo { Width = 135, Font = new Font("Microsoft YaHei UI", 10f), ItemHeight = 24, BackColor = Color.White, ForeColor = UiColor.Ink, Margin = new Padding(3, 6, 6, 3) };
+        var combo = new UiCombo { Width = UiScale.Px(135), Font = new Font("Microsoft YaHei UI", 10f), ItemHeight = UiScale.Px(24), BackColor = Color.White, ForeColor = UiColor.Ink, Margin = UiScale.Pad(3, 6, 6, 3) };
         combo.Items.AddRange(values); if (values.Length > 0) combo.SelectedIndex = 0; return combo;
     }
     private static UiResultTable Grid(params string[] columns) { return new UiResultTable(columns); }
     private static AntdUI.Input Field(string value) {
-        var input = AppUiTheme.Input(value); input.Dock = DockStyle.Fill; input.Margin = new Padding(0, 5, 0, 5); return input;
+        var input = AppUiTheme.Input(value); input.Dock = DockStyle.Fill; input.Margin = UiScale.Pad(0, 5, 0, 5); return input;
     }
     private void BuildMirrors()
     {
@@ -115,7 +116,7 @@ internal sealed class SpeedupView : UserControl
         mirrors.SelectionChanged += delegate { if (provider != null && mirrors.CurrentRow != null && mirrors.CurrentRow.Index < 3) provider.SelectedIndex = mirrors.CurrentRow.Index; };
         layout.Controls.Add(mirrors, 0, 3);
         layout.Controls.Add(Note("上表测 Ubuntu 文件，下方切换所选软件源，地址与可用性分别检查。清华、中科大、网易仅供下载参考。"), 0, 4);
-        var configRow = Row(); provider = Choice("腾讯云", "华为云", "阿里云", "官方源"); ecosystem = Choice("pip", "npm", "conda", "go", "cargo"); ecosystem.Width = 92;
+        var configRow = Row(); provider = Choice("腾讯云", "华为云", "阿里云", "官方源"); ecosystem = Choice("pip", "npm", "conda", "go", "cargo"); ecosystem.Width = UiScale.Px(92);
         configRow.Controls.Add(provider); configRow.Controls.Add(ecosystem);
         configRow.Controls.Add(Action("应用到此软件", 130, delegate { ConfigureMirror(false); }));
         configRow.Controls.Add(Action("恢复原配置", 125, delegate { ConfigureMirror(true); }));
@@ -159,7 +160,7 @@ internal sealed class SpeedupView : UserControl
         layout.Controls.Add(Note("发布者提供的 SHA256（可选，用于验证文件真实性和完整性）"), 0, 5);
         hash = Field(""); hash.AccessibleName = "预期 SHA256"; layout.Controls.Add(hash, 0, 6);
         layout.Controls.Add(Note("服务器不支持分段时自动使用单连接。遇到限流会停止，不自动增加连接数。已有文件仅在成功下载并校验后替换。"), 0, 7);
-        downloadProgress = new UiProgress { Dock = DockStyle.Fill, Maximum = 1000, Margin = new Padding(3, 7, 3, 7) }; layout.Controls.Add(downloadProgress, 0, 8);
+        downloadProgress = new UiProgress { Dock = DockStyle.Fill, Maximum = 1000, Margin = UiScale.Pad(3, 7, 3, 7) }; layout.Controls.Add(downloadProgress, 0, 8);
         downloadState = Note("等待下载。可使用底部“停止任务”取消；切换页面不会中断任务。"); downloadState.AutoEllipsis = false; layout.Controls.Add(downloadState, 0, 9);
         layout.Controls.Add(Note("连接数限制为 1—8。请遵守校园网套餐与服务器规则，避免长时间占满共享带宽。"), 0, 10);
     }
@@ -167,7 +168,7 @@ internal sealed class SpeedupView : UserControl
     {
         var page = Page("DNS 设置"); var layout = Layout(page, 54, 52, 82, 238, 56, 100, 64);
         layout.Controls.Add(Note("仅修改所选网卡的 IPv4 DNS，IPv6 设置保持原样。外部 DNS 配置附带南华校内域名分流。"), 0, 0);
-        var row = Row(); adapters = Choice(); adapters.Width = 385; row.Controls.Add(adapters);
+        var row = Row(); adapters = Choice(); adapters.Width = UiScale.Px(385); row.Controls.Add(adapters);
         row.Controls.Add(Action("刷新网卡", 120, delegate { RefreshAdapters(); })); row.Controls.Add(Action("测试 DNS 延迟", 140, RunDnsTests)); layout.Controls.Add(row, 0, 1);
         dnsCurrent = Note(""); dnsCurrent.AutoEllipsis = false; layout.Controls.Add(dnsCurrent, 0, 2);
         dnsGrid = Grid("DNS 服务", "IPv4 地址", "延迟 ms", "状态"); dnsGrid.Columns[1].FillWeight = 210; dnsGrid.Columns[3].FillWeight = 150;

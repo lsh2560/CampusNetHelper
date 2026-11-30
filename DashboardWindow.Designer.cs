@@ -10,25 +10,28 @@ internal sealed partial class DashboardWindow
 
     private void ResizeSidebarContent(Label motto, Label footer)
     {
-        motto.Top = sidebar.Height - 74;
-        footer.Top = sidebar.Height - 46;
-        navigation.SetBounds(12, 112, sidebar.Width - 24, System.Math.Max(220, sidebar.Height - 200));
-        int gap = sidebar.Height < 700 ? 8 : sidebar.Height < 780 ? 12 : 18;
+        motto.Top = sidebar.Height - S(70);
+        footer.Top = sidebar.Height - S(44);
+        navigation.SetBounds(S(12), S(104), sidebar.Width - S(24), System.Math.Max(S(220), sidebar.Height - S(196)));
+        // Menu spacing follows the logical height, so short windows keep every item visible.
+        int height = UiScale.Logical(sidebar.Height);
+        int gap = height < 700 ? 8 : height < 780 ? 12 : 18;
         if (navigation.Gap != gap) navigation.Gap = gap;
     }
 
     private static void FitCardContents(CardPanel card)
     {
+        int margin = S(24);
         foreach (Control child in card.Controls)
         {
             var label = child as Label;
-            if (label != null && !label.AutoSize && label.Right > card.ClientSize.Width - 24)
-                label.Width = System.Math.Max(1, card.ClientSize.Width - label.Left - 24);
+            if (label != null && !label.AutoSize && label.Right > card.ClientSize.Width - margin)
+                label.Width = System.Math.Max(1, card.ClientSize.Width - label.Left - margin);
             if (child is Panel && child.Height == 1)
-                child.Width = System.Math.Max(1, card.ClientSize.Width - child.Left - 24);
+                child.Width = System.Math.Max(1, card.ClientSize.Width - child.Left - margin);
             var output = child as TextBox;
             if (output != null && output.ReadOnly && output.Multiline)
-                output.Width = System.Math.Max(1, card.ClientSize.Width - output.Left - 26);
+                output.Width = System.Math.Max(1, card.ClientSize.Width - output.Left - S(26));
         }
     }
 
@@ -61,25 +64,28 @@ internal sealed partial class DashboardWindow
         for (int i = 0; i < 3; i++)
         {
             var column = new BufferedPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, BackColor = Color.White };
-            var icon = new UiIcon { Symbol = symbols[i], Tint = tints[i], Bounds = new Rectangle(14, 16, 32, 32) };
-            var caption = new Label { Text = captions[i], Font = new Font("Microsoft YaHei UI", 9.5f), ForeColor = SurfaceColor.Muted, BackColor = Color.White, Bounds = new Rectangle(56, 12, 160, 23), AutoEllipsis = true };
+            var icon = new UiIcon { Symbol = symbols[i], Tint = tints[i], Bounds = R(14, 16, 32, 32) };
+            var caption = new Label { Text = captions[i], Font = new Font("Microsoft YaHei UI", 9.5f), ForeColor = SurfaceColor.Muted, BackColor = Color.White, Bounds = R(56, 12, 160, 24), AutoEllipsis = true };
             if (i == 2) { wifiCaption = caption; caption.Name = "WifiSignalCaption"; }
             values[i].Font = metricWideFont; values[i].ForeColor = SurfaceColor.Ink;
             values[i].Margin = Padding.Empty;
-            values[i].SetBounds(56, 36, 150, 38);
+            values[i].Bounds = R(56, 36, 150, 40);
             column.Controls.Add(icon); column.Controls.Add(caption); column.Controls.Add(values[i]);
             Label value = values[i];
             column.Resize += delegate {
-                bool compact = column.Width < 190;
-                icon.SetBounds(compact ? 10 : 14, compact ? 12 : 16, compact ? 26 : 32, compact ? 26 : 32);
-                int left = compact ? 44 : 56;
-                caption.SetBounds(left, 12, System.Math.Max(1, column.Width - left - 6), 23);
-                value.SetBounds(compact ? 12 : left, compact ? 42 : 36, System.Math.Max(1, column.Width - (compact ? 12 : left) - 4), System.Math.Max(1, column.Height - (compact ? 44 : 38)));
+                // Narrow columns put the figure under the icon instead of squeezing it beside.
+                bool compact = column.Width < S(190);
+                int iconSize = S(compact ? 26 : 32);
+                icon.SetBounds(S(compact ? 10 : 14), S(compact ? 12 : 16), iconSize, iconSize);
+                int left = S(compact ? 44 : 56);
+                caption.SetBounds(left, S(12), System.Math.Max(1, column.Width - left - S(6)), S(24));
+                int valueLeft = compact ? S(12) : left, valueTop = S(compact ? 42 : 36);
+                value.SetBounds(valueLeft, valueTop, System.Math.Max(1, column.Width - valueLeft - S(4)), System.Math.Max(1, column.Height - valueTop - S(2)));
             };
-            if (i > 0) column.Controls.Add(new Panel { Bounds = new Rectangle(0, 20, 1, 46), BackColor = SurfaceColor.Border });
+            if (i > 0) column.Controls.Add(new Panel { Bounds = new Rectangle(0, S(20), 1, S(46)), BackColor = SurfaceColor.Border });
             heroMetrics.Controls.Add(column, i, 0);
         }
-        heroMetricFrame = new SurfacePanel { Name = "HeroMetricFrame", Fill = Color.White, BackColor = Color.White, Edge = SurfaceColor.Border, Radius = 10, Padding = new Padding(6) };
+        heroMetricFrame = new SurfacePanel { Name = "HeroMetricFrame", Fill = Color.White, BackColor = Color.White, Edge = SurfaceColor.Border, Radius = 10, Padding = UiScale.Pad(6) };
         heroMetricFrame.Controls.Add(heroMetrics); heroMetrics.Dock = DockStyle.Fill; heroMetrics.Padding = Padding.Empty;
         hero.Controls.Add(heroMetricFrame);
         heroMetrics.ResumeLayout(false);

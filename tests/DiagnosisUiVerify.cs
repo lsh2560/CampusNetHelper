@@ -58,24 +58,24 @@ internal static class DiagnosisUiVerify
         Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
         using (var w = new DashboardWindow(false))
         {
-            w.StartPosition = FormStartPosition.Manual; w.Location = new Point(30, 20); w.Size = new Size(1500, 1000);
+            w.StartPosition = FormStartPosition.Manual; w.Location = new Point(30, 20); w.Size = UiScale.Sz(1500, 1000);
             w.Text = "稳连 设置与体检 UI 测试（独立数据）";
             w.Show(); Page(w, DashboardWindow.SettingsPage); Pump();
             foreach (int width in new[] { 1120, 1500, 1780 })
             {
-                w.Size = new Size(width, 1000); Page(w, DashboardWindow.SettingsPage); Pump();
-                Check(Field<Label>(w, "pageTitle").Top == 12 && Field<Label>(w, "pageBody").Top == 58, "Settings header moved after resizing");
+                w.Size = UiScale.Sz(width, 1000); Page(w, DashboardWindow.SettingsPage); Pump();
+                Check(Field<Label>(w, "pageTitle").Top == UiScale.Px(10) && Field<Label>(w, "pageBody").Top == UiScale.Px(58), "Settings header moved after resizing");
                 var settings = Field<Panel>(w, "otherPage");
                 Check(Field<Label>(w, "pageBody").Bottom <= settings.Controls.OfType<CardPanel>().Min(c => c.Top), "Settings header overlaps a card");
                 var user = All(w).Single(c => c.Name == "AccountUser");
                 var pass = All(w).Single(c => c.Name == "AccountPassword");
-                Check(user.Right == user.Parent.Width - 24 && pass.Width == user.Width, "Account fields do not use available width");
+                Check(user.Right == user.Parent.Width - UiScale.Px(24) && pass.Width == user.Width, "Account fields do not use available width");
                 var save = All(w).Single(c => c.Name == "AccountSave");
-                Check(save.Right == save.Parent.Width - 24, "Account actions are not aligned to the card edge");
+                Check(save.Right == save.Parent.Width - UiScale.Px(24), "Account actions are not aligned to the card edge");
                 var pill = All(w).Single(c => c.Name == "AccountSavedState");
-                Check(pill.Right <= pill.Parent.Width - 20 && !pill.Parent.Controls.OfType<Label>().Any(l => l != pill && l.Bounds.IntersectsWith(pill.Bounds)), "Account status pill overlaps the heading");
+                Check(pill.Right <= pill.Parent.Width - UiScale.Px(20) && !pill.Parent.Controls.OfType<Label>().Any(l => l != pill && l.Bounds.IntersectsWith(pill.Bounds)), "Account status pill overlaps the heading");
                 var keep = All(w).Single(c => c.Name == "Settings_KeepOnline");
-                Check(keep.Right <= keep.Parent.Width - 20, "Keep-online switch leaves its card");
+                Check(keep.Right <= keep.Parent.Width - UiScale.Px(20), "Keep-online switch leaves its card");
                 CardsSound(settings, "settings-" + width);
                 using (var bitmap = new Bitmap(w.Width, w.Height)) { w.DrawToBitmap(bitmap, new Rectangle(Point.Empty, w.Size)); bitmap.Save(Path.Combine(output, "settings-" + width + ".png")); }
 

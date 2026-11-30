@@ -52,7 +52,7 @@ internal static class StatusHeaderVerify
             using (var largeTitle = new Font(titleFont.FontFamily, titleFont.Size * scale, titleFont.Style))
             using (var largeDetail = new Font(detailFont.FontFamily, detailFont.Size * scale, detailFont.Style))
             {
-                window.Size = new Size(width, 820); title.Font = largeTitle; detail.Font = largeDetail;
+                window.Size = UiScale.Sz(width, 820); title.Font = largeTitle; detail.Font = largeDetail;
                 foreach (string[] state in states)
                 {
                     Invoke(window, "SetStatus", state[0], state[1], state[2]); Invoke(window, "ArrangeHomeSurface"); Pump();
@@ -78,7 +78,7 @@ internal static class StatusHeaderVerify
             Invoke(window, "ShowPage", DashboardWindow.SettingsPage); Pump();
             foreach (int width in new[] { 1000, 1280, 1920 })
             {
-                window.Size = new Size(width, 820); Pump();
+                window.Size = UiScale.Sz(width, 820); Pump();
                 var pill = (StatePill)window.Controls.Find("AccountSavedState", true).Single();
                 Size drawn;
                 using (Graphics graphics = pill.CreateGraphics()) drawn = TextRenderer.MeasureText(graphics, pill.DisplayText, pill.Font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);

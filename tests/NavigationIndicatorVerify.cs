@@ -18,7 +18,7 @@ internal static class NavigationIndicatorVerify
     private static void Pump(int ms) { var c = Stopwatch.StartNew(); do { Application.DoEvents(); Thread.Sleep(1); } while (c.ElapsedMilliseconds < ms); }
     private static void Page(DashboardWindow w, int index) { typeof(DashboardWindow).GetMethod("ShowPage", Private).Invoke(w, new object[] { pages[index] }); }
     private static Rectangle Row(AnimatedNavigationMenu menu, int index) { return (Rectangle)typeof(AntdUI.MenuItem).GetProperty("rect", Private | BindingFlags.Public).GetValue(menu.Items[index], null); }
-    private static double Target(AnimatedNavigationMenu menu, int index) { Rectangle r = Row(menu, index); return r.Top + (r.Height - 22) / 2.0; }
+    private static double Target(AnimatedNavigationMenu menu, int index) { Rectangle r = Row(menu, index); return r.Top + (r.Height - Math.Min(r.Height, 22 * UiScale.Factor)) / 2.0; }
     private static void Capture(Control control, string path) { using (var b = new Bitmap(control.Width, control.Height)) { control.DrawToBitmap(b, control.ClientRectangle); b.Save(path); } }
     [STAThread] private static void Main(string[] args)
     {
@@ -38,7 +38,7 @@ internal static class NavigationIndicatorVerify
         Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
         using (var w = new DashboardWindow(false))
         {
-            w.StartPosition = FormStartPosition.Manual; w.Location = new Point(-20000, -20000); w.Size = new Size(1280, 820); w.Show(); Pump(130);
+            w.StartPosition = FormStartPosition.Manual; w.Location = new Point(-20000, -20000); w.Size = UiScale.Sz(1280, 820); w.Show(); Pump(130);
             var menu = (AnimatedNavigationMenu)typeof(DashboardWindow).GetField("navigation", Private).GetValue(w);
             bool enabled = UiMotion.Enabled;
             Check(enabled, "Current Windows environment permits animations");
@@ -62,7 +62,7 @@ internal static class NavigationIndicatorVerify
             foreach (Size size in new[] { new Size(1000, 640), new Size(1280, 820), new Size(1780, 1000) })
             {
                 Page(w, 2); Pump(240);
-                w.Size = size; Pump(60);
+                w.Size = UiScale.Sz(size.Width, size.Height); Pump(60);
                 Capture(menu, Path.Combine(output, "resize-" + size.Width + ".png"));
                 Check(Math.Abs(menu.IndicatorTop - Target(menu, 2)) < .1, "Resize anchors indicator to compact/tall row geometry " + size + " actual=" + menu.IndicatorTop + " target=" + Target(menu, 2));
                 for (int i = 0; i < pages.Length; i++)
@@ -79,7 +79,7 @@ internal static class NavigationIndicatorVerify
             Check(UiMotion.ActiveCount == 0 && Math.Abs(menu.IndicatorTop - Target(menu, 3)) < .1, "Hiding a window finishes travel and stops animation ticks");
             w.Show(); Pump(50); Page(w, 0); Pump(30); w.WindowState = FormWindowState.Minimized; Pump(60);
             Check(UiMotion.ActiveCount == 0, "Minimized windows own no animation ticks");
-            w.WindowState = FormWindowState.Normal; w.Size = new Size(1280, 820); Page(w, 0); Pump(250);
+            w.WindowState = FormWindowState.Normal; w.Size = UiScale.Sz(1280, 820); Page(w, 0); Pump(250);
             Capture(w, Path.Combine(output, "preview.png"));
             // Actual control rendering frames, not a fabricated animation mockup.
             Control sidebar = (Control)typeof(DashboardWindow).GetField("sidebar", Private).GetValue(w);

@@ -47,7 +47,7 @@ internal static class ResizeAndPaintVerify
         using(var w=new DashboardWindow(false))
         {
             Size initial=w.Size;
-            w.StartPosition=FormStartPosition.Manual;w.Location=new Point(-20000,-20000);w.Size=new Size(1280,820);w.Show();Pump(120);
+            w.StartPosition=FormStartPosition.Manual;w.Location=new Point(-20000,-20000);w.Size=UiScale.Sz(1280, 820);w.Show();Pump(120);
             Page(w,"设置");Pump(150);
             var mode=(ComboBox)All(w).Single(c=>c.Name=="SettingsMode");
             var counter=new PaintCounter(mode);
@@ -59,7 +59,7 @@ internal static class ResizeAndPaintVerify
                 rootComposited=(GetWindowLong(w.Handle,-20)&0x02000000)!=0,comboStyle=mode.FlatStyle.ToString(),idlePaints=idle,hiddenUpdates=20,comboPaintsDuringHiddenUpdates=busy}));
             counter.ReleaseHandle();
             if(args.Contains("--baseline")) { w.Close();return; }
-            Check(initial.Width<=1280 && initial.Height<=820,"Default window is no larger than 1280x820");
+            Check(initial.Width<=UiScale.Px(1280) && initial.Height<=UiScale.Px(820),"Default window is no larger than logical 1280x820");
             Check((GetWindowLong(w.Handle,-20)&0x02000000)==0,"No global descendant compositing that couples native dropdowns to hidden updates");
             Check(mode.FlatStyle==FlatStyle.Standard,"Strategy uses stable standard native dropdown rendering");
             Check(busy<=2,"20 hidden home updates do not repeatedly repaint the strategy dropdown ("+busy+")");
@@ -69,7 +69,7 @@ internal static class ResizeAndPaintVerify
             string[] pages={"首页","游戏模式","体检与报告","设置","高级工具"};
             foreach(Size size in new[]{new Size(1000,640),new Size(1120,720),new Size(1280,820),new Size(1500,900),new Size(1780,1000)})
             {
-                w.Size=size;
+                w.Size=UiScale.Sz(size.Width, size.Height);
                 Pump(60);
                 var menu=Field<AntdUI.Menu>(w,"navigation");
                 foreach(var item in menu.Items)
@@ -95,7 +95,7 @@ internal static class ResizeAndPaintVerify
                     }
                 }
             }
-            Page(w,"设置");w.Size=new Size(1280,820);Pump(60);
+            Page(w,"设置");w.Size=UiScale.Sz(1280, 820);Pump(60);
             ComboBox current=(ComboBox)All(w).Single(c=>c.Name=="SettingsMode");
             current.Focus();current.SelectedIndex=1;Pump(30);Check(current.SelectedIndex==1,"Strategy selection remains usable after resizing");
             Check(original.SequenceEqual(File.ReadAllBytes(AppPaths.Settings)),"Layout, selection and window tests leave isolated settings unchanged");

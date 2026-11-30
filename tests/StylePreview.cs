@@ -76,7 +76,8 @@ internal static class StylePreview
         {
             var monitor = new CampusStabilityMonitor(new NoProbe(), delegate { return null; });
             w.StabilityFactory = delegate { return monitor; };
-            w.StartPosition = FormStartPosition.Manual; w.Location = new Point(-20000, -20000); w.Size = new Size(1280, 820); w.Show(); Pump(300);
+            // Sizes are logical (100 % scaling) and converted to this display's pixels.
+            w.StartPosition = FormStartPosition.Manual; w.Location = new Point(-20000, -20000); w.Size = UiScale.Sz(1280, 820); w.Show(); Pump(300);
             SetField(w, "currentLinkState", LinkState.Ready);
             SetField(w, "linkWireless", true);
             SetField(w, "lastWifi", SampleWifi(-52, "C8:9F:1A:B4:19:0C"));
@@ -134,41 +135,51 @@ internal static class StylePreview
             Invoke(w, "SetStatus", "auth-required", "需要重新认证", "校园网认证已失效，点“重新认证” · 自动保持在线未开启");
             Pump(300);
             Capture(Field<Panel>(w, "home"), Path.Combine(output, "home-auth-required.png"));
-            w.Size = new Size(1000, 680); Pump(400);
             Invoke(w, "SetStatus", "online", "网络正常", "已在线 2 小时 14 分 · 自动保持在线已开启"); Pump(200);
+            // The same pages at the minimum-ish and a wide logical size, to review reflow.
+            foreach (Size logical in new[] { new Size(980, 660), new Size(1680, 1000) })
+            {
+                w.Size = UiScale.Sz(logical.Width, logical.Height); Pump(400);
+                for (int p = 0; p < pages.Length; p++)
+                {
+                    Page(w, pages[p]); Pump(350);
+                    Capture(w, Path.Combine(output, "size-" + logical.Width + "-page-" + (p + 1) + ".png"));
+                }
+            }
+            Page(w, DashboardWindow.HomePage); w.Size = UiScale.Sz(980, 660); Pump(400);
             Capture(w, Path.Combine(output, "home-narrow.png"));
             w.Close();
         }
 
         // Control state gallery on a plain card.
-        using (var form = new Form { StartPosition = FormStartPosition.Manual, Location = new Point(-20000, -20000), Size = new Size(980, 520), BackColor = SurfaceColor.Canvas, FormBorderStyle = FormBorderStyle.None })
+        using (var form = new Form { StartPosition = FormStartPosition.Manual, Location = new Point(-20000, -20000), Size = UiScale.Sz(980, 520), BackColor = SurfaceColor.Canvas, FormBorderStyle = FormBorderStyle.None })
         {
             var host = new BufferedPanel { Dock = DockStyle.Fill, BackColor = SurfaceColor.Canvas }; form.Controls.Add(host);
             UiSurface.AttachCardShadows(host);
-            var card = new CardPanel { Bounds = new Rectangle(24, 24, 930, 470) }; host.Controls.Add(card);
+            var card = new CardPanel { Bounds = UiScale.Rect(24, 24, 930, 470) }; host.Controls.Add(card);
             string[] states = { "默认", "悬停", "按下", "处理中", "禁用", "键盘焦点" };
             var buttons = new List<FlatAction>();
             for (int row = 0; row < 2; row++)
                 for (int i = 0; i < states.Length; i++)
                 {
-                    var b = new FlatAction { Text = (row == 0 ? "立即检测" : "重新认证"), Bounds = new Rectangle(24 + i * 148, 52 + row * 76, 136, 46), Symbol = row == 0 ? UiSymbol.Refresh : UiSymbol.Wrench, Refined = true, Radius = 8 };
+                    var b = new FlatAction { Text = (row == 0 ? "立即检测" : "重新认证"), Bounds = UiScale.Rect(24 + i * 148, 52 + row * 76, 136, 46), Symbol = row == 0 ? UiSymbol.Refresh : UiSymbol.Wrench, Refined = true, Radius = 8 };
                     b.BackColor = row == 0 ? SurfaceColor.Blue : Color.White; b.ForeColor = row == 0 ? Color.White : SurfaceColor.Ink;
                     card.Controls.Add(b); buttons.Add(b);
-                    card.Controls.Add(new Label { Text = states[i], Bounds = new Rectangle(24 + i * 148, 20, 136, 24), ForeColor = SurfaceColor.Muted, BackColor = Color.Transparent, Font = new Font(UiFont.Family, 9f) });
+                    card.Controls.Add(new Label { Text = states[i], Bounds = UiScale.Rect(24 + i * 148, 20, 136, 24), ForeColor = SurfaceColor.Muted, BackColor = Color.Transparent, Font = new Font(UiFont.Family, 9f) });
                 }
-            var combo = new UiCombo { Bounds = new Rectangle(24, 220, 260, 34) }; combo.Items.AddRange(new object[] { "智能（锁屏或长时间不用时暂停）", "始终（锁屏时也恢复）" }); combo.SelectedIndex = 0; card.Controls.Add(combo);
-            var combo2 = new UiCombo { Bounds = new Rectangle(300, 220, 180, 34), Enabled = false }; combo2.Items.Add("45 秒（默认）"); combo2.SelectedIndex = 0; card.Controls.Add(combo2);
-            card.Controls.Add(new UiCheck { Text = "网络变化后马上复查", Checked = true, Bounds = new Rectangle(500, 222, 200, 30) });
-            card.Controls.Add(new UiCheck { Text = "记录期间暂停下载", Checked = false, Bounds = new Rectangle(710, 222, 180, 30) });
-            card.Controls.Add(new UiProgress { Bounds = new Rectangle(24, 280, 456, 20), Maximum = 1000, Value = 420 });
-            var input = AppUiTheme.Input("210.43.112.9"); input.SetBounds(500, 272, 380, 40); card.Controls.Add(input);
-            var sw1 = new ModernSwitch { Location = new Point(24, 330), Value = true, Fill = SurfaceColor.Blue }; var sw2 = new ModernSwitch { Location = new Point(96, 330), Value = false };
+            var combo = new UiCombo { Bounds = UiScale.Rect(24, 220, 260, 34) }; combo.Items.AddRange(new object[] { "智能（锁屏或长时间不用时暂停）", "始终（锁屏时也恢复）" }); combo.SelectedIndex = 0; card.Controls.Add(combo);
+            var combo2 = new UiCombo { Bounds = UiScale.Rect(300, 220, 180, 34), Enabled = false }; combo2.Items.Add("45 秒（默认）"); combo2.SelectedIndex = 0; card.Controls.Add(combo2);
+            card.Controls.Add(new UiCheck { Text = "网络变化后马上复查", Checked = true, Bounds = UiScale.Rect(500, 222, 200, 30) });
+            card.Controls.Add(new UiCheck { Text = "记录期间暂停下载", Checked = false, Bounds = UiScale.Rect(710, 222, 180, 30) });
+            card.Controls.Add(new UiProgress { Bounds = UiScale.Rect(24, 280, 456, 20), Maximum = 1000, Value = 420 });
+            var input = AppUiTheme.Input("210.43.112.9"); input.Bounds = UiScale.Rect(500, 272, 380, 40); card.Controls.Add(input);
+            var sw1 = new ModernSwitch { Location = UiScale.Pt(24, 330), Value = true, Fill = SurfaceColor.Blue }; var sw2 = new ModernSwitch { Location = UiScale.Pt(96, 330), Value = false };
             card.Controls.Add(sw1); card.Controls.Add(sw2);
             string[] emblems = { "✓", "!", "↻" }; Color[] tones = { SurfaceColor.Green, Color.FromArgb(138, 92, 18), SurfaceColor.Blue };
-            for (int i = 0; i < 3; i++) card.Controls.Add(new StatusEmblem { Text = emblems[i], ForeColor = tones[i], Bounds = new Rectangle(200 + i * 100, 320, 84, 84) });
-            card.Controls.Add(new UiIcon { Symbol = UiSymbol.Game, Bounds = new Rectangle(520, 330, 44, 44) });
-            card.Controls.Add(new UiIcon { Symbol = UiSymbol.Wifi, Tint = SurfaceColor.Green, Bounds = new Rectangle(580, 330, 44, 44) });
-            var link = new UiLink { Text = "查看全部日志  ›", Bounds = new Rectangle(720, 340, 150, 28), Font = new Font(UiFont.Family, 9.5f), TextAlign = ContentAlignment.MiddleRight }; card.Controls.Add(link);
+            for (int i = 0; i < 3; i++) card.Controls.Add(new StatusEmblem { Text = emblems[i], ForeColor = tones[i], Bounds = UiScale.Rect(200 + i * 100, 320, 84, 84) });
+            card.Controls.Add(new UiIcon { Symbol = UiSymbol.Game, Bounds = UiScale.Rect(520, 330, 44, 44) });
+            card.Controls.Add(new UiIcon { Symbol = UiSymbol.Wifi, Tint = SurfaceColor.Green, Bounds = UiScale.Rect(580, 330, 44, 44) });
+            var link = new UiLink { Text = "查看全部日志  ›", Bounds = UiScale.Rect(720, 340, 150, 28), Font = new Font(UiFont.Family, 9.5f), TextAlign = ContentAlignment.MiddleRight }; card.Controls.Add(link);
             form.Show(); Pump(250);
             for (int row = 0; row < 2; row++)
             {

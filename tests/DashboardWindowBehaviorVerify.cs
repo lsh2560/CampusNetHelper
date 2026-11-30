@@ -65,7 +65,7 @@ internal static class DashboardWindowBehaviorVerify
         using (var window = new DashboardWindow(false))
         {
             window.ShowInTaskbar = true; window.StartPosition = FormStartPosition.Manual;
-            window.Location = new Point(-20000, -20000); window.Size = new Size(1280, 900);
+            window.Location = new Point(-20000, -20000); window.Size = UiScale.Sz(1280, 900);
             window.Show(); Pump();
             IntPtr handle = window.Handle;
             int expected = WindowBehavior.Caption | WindowBehavior.ThickFrame | WindowBehavior.SystemMenu |

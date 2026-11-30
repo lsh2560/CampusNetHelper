@@ -67,13 +67,13 @@ internal static class PresentationVerify
         Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
         using (var w = new DashboardWindow(false))
         {
-            w.StartPosition = FormStartPosition.Manual; w.Location = new Point(-20000, -20000); w.Size = new Size(1280, 820); w.Show(); Pump(200);
+            w.StartPosition = FormStartPosition.Manual; w.Location = new Point(-20000, -20000); w.Size = UiScale.Sz(1280, 820); w.Show(); Pump(200);
             foreach (string page in new[] { "首页", "游戏模式", "体检与报告", "设置" })
             {
                 Page(w, page); Pump(280);
                 foreach (string transition in new[] { "maximize", "unmaximize", "restore-normal", "restore-maximized" })
                 {
-                    if (transition == "maximize" || transition == "restore-normal") { w.WindowState = FormWindowState.Normal; w.Size = new Size(1280, 820); Pump(70); }
+                    if (transition == "maximize" || transition == "restore-normal") { w.WindowState = FormWindowState.Normal; w.Size = UiScale.Sz(1280, 820); Pump(70); }
                     else { w.WindowState = FormWindowState.Maximized; Pump(70); }
                     if (transition.StartsWith("restore")) { w.WindowState = FormWindowState.Minimized; Pump(50); }
                     var probes = All(w).Where(c => c.IsHandleCreated).Select(c => new PaintProbe(c)).ToList();

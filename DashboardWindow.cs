@@ -50,7 +50,7 @@ internal sealed class CardPanel : Panel
     protected override void OnPaint(PaintEventArgs e)
     {
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using (GraphicsPath path = MakePath(new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1)), Radius))
+        using (GraphicsPath path = MakePath(new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1)), UiScale.Px(Radius)))
         using (Brush fill = new SolidBrush(Fill))
         using (Pen pen = new Pen(Elevated ? Color.FromArgb(220, Stroke) : Stroke))
         {
@@ -67,8 +67,9 @@ internal sealed class CardPanel : Panel
     private void RefreshShadow()
     {
         if (Parent == null || !Elevated) { lastBounds = Bounds; return; }
-        if (!lastBounds.IsEmpty) Parent.Invalidate(Rectangle.Inflate(lastBounds, 10, 12), false);
-        Parent.Invalidate(Rectangle.Inflate(Bounds, 10, 12), false);
+        int dx = UiScale.Px(10), dy = UiScale.Px(12);
+        if (!lastBounds.IsEmpty) Parent.Invalidate(Rectangle.Inflate(lastBounds, dx, dy), false);
+        Parent.Invalidate(Rectangle.Inflate(Bounds, dx, dy), false);
         lastBounds = Bounds;
     }
 
@@ -121,7 +122,24 @@ internal sealed partial class DashboardWindow : Form
     private int wifiRoamCount;
     private string wifiLastBssid;
     private WindowCaptionPanel captionBar;
-    private const int ResizeBorder = 8;
+    // Layout values below are logical pixels (100 % scaling); S()/R() convert them.
+    private const int ResizeBorder = 8, TitleBarHeight = 40, SidebarWidth = 232, CompactSidebarWidth = 80, PageMaxWidth = 1360;
+    // Below this logical window width the sidebar folds to icons, giving the page the room.
+    private const int CompactBelow = 1100;
+    private bool sidebarCompact;
+    private UiIcon brandMark;
+    private Label[] sidebarTexts = new Label[0];
+    private static int S(int logical) { return UiScale.Px(logical); }
+    private static Rectangle R(int x, int y, int width, int height) { return UiScale.Rect(x, y, width, height); }
+    private static int Caption { get { return S(TitleBarHeight); } }
+    // Content column of the non-home pages: centred and capped, so a maximised
+    // window gets calm margins instead of very long lines.
+    private void PageFrame(out int left, out int width)
+    {
+        int available = Math.Max(1, content.Width - S(40));
+        width = Math.Min(available, S(PageMaxWidth));
+        left = Math.Max(S(20), (content.Width - width) / 2);
+    }
     private SpeedupView speedup;
     internal Func<CampusStabilityMonitor> StabilityFactory = delegate { return new CampusStabilityMonitor(); };
     private AnimatedNavigationMenu navigation;
@@ -171,17 +189,19 @@ internal sealed partial class DashboardWindow : Form
         BackColor = SurfaceColor.Canvas;
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterScreen;
-        MinimumSize = new Size(1000, 640);
         Rectangle work = Screen.PrimaryScreen.WorkingArea;
+        // Logical 960x620 minimum and 1280x820 default, scaled to the display and
+        // kept inside the work area on small or highly scaled screens.
+        MinimumSize = new Size(Math.Min(S(960), work.Width), Math.Min(S(620), work.Height));
         MaximizedBounds = work;
-        Size = new Size(Math.Min(1280, Math.Max(1000, (int)(work.Width * .9))),
-            Math.Min(820, Math.Max(640, (int)(work.Height * .9))));
+        Size = new Size(Math.Max(MinimumSize.Width, Math.Min(S(1280), (int)(work.Width * .92))),
+            Math.Max(MinimumSize.Height, Math.Min(S(820), (int)(work.Height * .92))));
         if (File.Exists(AppPaths.IconFile)) Icon = new Icon(AppPaths.IconFile);
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-        Padding = new Padding(ResizeBorder);
+        Padding = new Padding(S(ResizeBorder));
 
         sidebar.Dock = DockStyle.Left;
-        sidebar.Width = 220;
+        sidebar.Width = S(SidebarWidth);
         sidebar.BackColor = Color.White;
         sidebar.Paint += PaintSidebar;
         Controls.Add(sidebar);
@@ -211,8 +231,9 @@ internal sealed partial class DashboardWindow : Form
             // Keep the existing opaque surface and styles while Windows performs
             // its native taskbar minimize/restore animation.
             if (WindowState == FormWindowState.Minimized) return;
-            Padding next = WindowState == FormWindowState.Normal ? new Padding(ResizeBorder) : Padding.Empty;
+            Padding next = WindowState == FormWindowState.Normal ? new Padding(S(ResizeBorder)) : Padding.Empty;
             if (Padding != next) Padding = next;
+            UpdateSidebarMode();
             ArrangePages();
             PlaceActivePage();
             if (waitingForPresentation) QueuePresentation();
@@ -222,6 +243,7 @@ internal sealed partial class DashboardWindow : Form
         FormClosed += delegate { if (startLiveServices) ConnectionMonitor.RequestStop(); liveTimer.Stop(); if (trayIcon != null) trayIcon.Dispose(); if (stabilityView != null) stabilityView.Stop(); foreach (Image image in navigationImages) image.Dispose(); };
         liveTimer.Interval = 1000;
         liveTimer.Tick += LiveTick;
+        UpdateSidebarMode();
         building = false;
         home.ResumeLayout(false); sidebar.ResumeLayout(false); content.ResumeLayout(false); ResumeLayout(true);
         ShowPage(HomePage);
@@ -271,19 +293,21 @@ internal sealed partial class DashboardWindow : Form
         });
     }
 
+    // x, y, width and height are logical pixels. The height never drops below
+    // one rendered line, so a larger font cannot clip its own text.
     private static Label Label(string text, int size, bool bold, Color color, int x, int y, int width, int height)
     {
         Font font = new Font("Microsoft YaHei UI", Math.Max(9.5f, size), bold ? FontStyle.Bold : FontStyle.Regular);
-        int lineHeight = TextRenderer.MeasureText("校园网", font).Height + 2;
+        int lineHeight = TextRenderer.MeasureText("校园网", font).Height + S(2);
         return new Label { Text = text, Font = font,
-            ForeColor = color, BackColor = Color.Transparent, Location = new Point(x, y), Size = new Size(width, Math.Max(height, lineHeight)),
+            ForeColor = color, BackColor = Color.Transparent, Location = UiScale.Pt(x, y), Size = new Size(S(width), Math.Max(S(height), lineHeight)),
             AutoEllipsis = true, UseCompatibleTextRendering = false };
     }
 
     private static FlatAction Button(string text, Color fill, Color color, int x, int y, int width, int height)
     {
         bool primary = fill.ToArgb() == UiColor.Blue.ToArgb() || fill.ToArgb() == SurfaceColor.Blue.ToArgb();
-        return new FlatAction { Text = text, BackColor = primary ? fill : Color.White, ForeColor = primary ? Color.White : UiColor.Ink, Location = new Point(x, y), Size = new Size(width, height),
+        return new FlatAction { Text = text, BackColor = primary ? fill : Color.White, ForeColor = primary ? Color.White : UiColor.Ink, Location = UiScale.Pt(x, y), Size = UiScale.Sz(width, height),
             Refined = true, Radius = 8 };
     }
 
@@ -297,7 +321,7 @@ internal sealed partial class DashboardWindow : Form
     // Card heading: a small tinted icon plate followed by the title.
     private static Label Heading(CardPanel card, UiSymbol symbol, string title)
     {
-        card.Controls.Add(new UiIcon { Symbol = symbol, Bounds = new Rectangle(20, 18, 36, 36) });
+        card.Controls.Add(new UiIcon { Symbol = symbol, Bounds = R(20, 18, 36, 36) });
         Label label = Label(title, 13, true, SurfaceColor.Ink, 68, 21, 300, 30);
         card.Controls.Add(label);
         return label;
@@ -313,11 +337,15 @@ internal sealed partial class DashboardWindow : Form
 
     private void BuildSidebar()
     {
-        sidebar.Controls.Add(new UiIcon { Name = "BrandMark", Symbol = UiSymbol.Wifi, Bounds = new Rectangle(22, 28, 44, 44) });
-        sidebar.Controls.Add(Label(AppName, 17, true, UiColor.Ink, 78, 24, sidebar.Width - 90, 34));
-        sidebar.Controls.Add(Label("校园网助手 · " + VersionText, 9, false, SurfaceColor.Muted, 79, 56, sidebar.Width - 90, 24));
+        // Brand block: mark, name and a quieter subtitle, each on its own line height.
+        brandMark = new UiIcon { Name = "BrandMark", Symbol = UiSymbol.Wifi, Bounds = R(22, 26, 44, 44) };
+        sidebar.Controls.Add(brandMark);
+        Label brand = Label(AppName, 16, true, UiColor.Ink, 78, 20, SidebarWidth - 90, 32);
+        brand.Name = "BrandName"; sidebar.Controls.Add(brand);
+        Label brandLine = Label("校园网助手 · " + VersionText, 9, false, SurfaceColor.Muted, 79, 52, SidebarWidth - 90, 22);
+        brandLine.Name = "BrandSubtitle"; sidebar.Controls.Add(brandLine);
         navigation = new AnimatedNavigationMenu {
-            Bounds = new Rectangle(12, 112, sidebar.Width - 24, 300), Font = new Font("Microsoft YaHei UI", 11.5f),
+            Bounds = R(12, 112, SidebarWidth - 24, 300), Font = new Font("Microsoft YaHei UI", 11.5f),
             BackColor = sidebar.BackColor, ForeColor = Color.FromArgb(52, 64, 88), ForeActive = SurfaceColor.BlueHover,
             BackHover = Color.FromArgb(244, 246, 250), BackActive = SurfaceColor.BlueTint,
             Radius = 8, Gap = 18, itemMargin = 6, InlineIndent = 16, MouseRightCtrl = false
@@ -325,30 +353,49 @@ internal sealed partial class DashboardWindow : Form
         UiSymbol[] menuSymbols = { UiSymbol.Home, UiSymbol.Game, UiSymbol.Pulse, UiSymbol.Settings };
         for (int i = 0; i < NavigationPages.Length; i++)
         {
-            Image icon = UiSymbols.CreateImage(menuSymbols[i], Color.FromArgb(88, 100, 124), 24);
-            Image selected = UiSymbols.CreateImage(menuSymbols[i], SurfaceColor.Blue, 24);
+            // Rendered at the display size so the menu glyphs stay sharp instead of being stretched.
+            Image icon = UiSymbols.CreateImage(menuSymbols[i], Color.FromArgb(88, 100, 124), S(24));
+            Image selected = UiSymbols.CreateImage(menuSymbols[i], SurfaceColor.Blue, S(24));
             navigationImages.Add(icon); navigationImages.Add(selected);
             navigation.Items.Add(new AntdUI.MenuItem { Text = NavigationPages[i], ID = NavigationPages[i], Tag = NavigationPages[i], Icon = icon, IconActive = selected });
         }
         navigation.ItemClick += delegate(object sender, AntdUI.MenuItemEventArgs e) { if (!selectingNavigation) ShowPage(e.Item.Text); };
         sidebar.Controls.Add(navigation);
-        Label motto = Label("适用于南华大学校园网", 9, false, UiColor.Muted, 16, 0, sidebar.Width - 32, 26);
-        Label footer = Label("非官方工具 · 不上传任何数据", 9, false, SurfaceColor.Faint, 16, 0, sidebar.Width - 32, 24);
+        Label motto = Label("适用于南华大学校园网", 9, false, UiColor.Muted, 20, 0, SidebarWidth - 36, 22);
+        Label footer = Label("非官方工具 · 不上传任何数据", 9, false, SurfaceColor.Faint, 20, 0, SidebarWidth - 36, 22);
         motto.Name = "SidebarMotto"; footer.Name = "SidebarFooter";
         sidebar.Controls.Add(motto);
         sidebar.Controls.Add(footer);
+        sidebarTexts = new[] { brand, brandLine, motto, footer };
+        navigation.TooltipConfig = new AntdUI.TooltipConfig { Font = new Font(UiFont.Family, 10f) };
         sidebar.Resize += delegate { ResizeSidebarContent(motto, footer); };
         ResizeSidebarContent(motto, footer);
     }
 
+    // Full sidebar on wide windows; on narrow ones only the icons remain (with tooltips),
+    // so the page keeps a readable width instead of squeezing into one column early.
+    private void UpdateSidebarMode()
+    {
+        if (navigation == null || WindowState == FormWindowState.Minimized) return;
+        bool compact = UiScale.Logical(Width) < CompactBelow;
+        int width = S(compact ? CompactSidebarWidth : SidebarWidth);
+        if (compact == sidebarCompact && sidebar.Width == width) return;
+        sidebarCompact = compact;
+        foreach (Label text in sidebarTexts) text.Visible = !compact;
+        brandMark.Bounds = compact ? R((CompactSidebarWidth - 44) / 2, 26, 44, 44) : R(22, 26, 44, 44);
+        navigation.Collapsed = compact;
+        sidebar.Width = width;
+        sidebar.Invalidate();
+    }
+
     private void BuildTitleBar()
     {
-        var bar = captionBar = new WindowCaptionPanel { Name = "WindowTitleBar", Dock = DockStyle.Top, Height = 40, BackColor = SurfaceColor.Canvas };
+        var bar = captionBar = new WindowCaptionPanel { Name = "WindowTitleBar", Dock = DockStyle.Top, Height = Caption, BackColor = SurfaceColor.Canvas };
         content.Controls.Add(bar);
         bar.BringToFront();
-        Label close = new CaptionGlyph { Text = "×", ForeColor = UiColor.Ink, BackColor = Color.Transparent, Size = new Size(46, 38) };
-        Label max = new CaptionGlyph { Text = "□", ForeColor = UiColor.Ink, BackColor = Color.Transparent, Size = new Size(46, 38) };
-        Label min = new CaptionGlyph { Text = "−", ForeColor = UiColor.Ink, BackColor = Color.Transparent, Size = new Size(46, 38) };
+        Label close = new CaptionGlyph { Text = "×", ForeColor = UiColor.Ink, BackColor = Color.Transparent, Size = UiScale.Sz(46, 38) };
+        Label max = new CaptionGlyph { Text = "□", ForeColor = UiColor.Ink, BackColor = Color.Transparent, Size = UiScale.Sz(46, 38) };
+        Label min = new CaptionGlyph { Text = "−", ForeColor = UiColor.Ink, BackColor = Color.Transparent, Size = UiScale.Sz(46, 38) };
         close.Name = "WindowClose"; close.AccessibleName = "关闭窗口";
         max.Name = "WindowMaximize"; max.AccessibleName = "最大化或还原窗口";
         min.Name = "WindowMinimize"; min.AccessibleName = "最小化窗口";
@@ -360,7 +407,7 @@ internal sealed partial class DashboardWindow : Form
         }
         bar.Resize += delegate
         {
-            close.Left = bar.Width - 50; max.Left = bar.Width - 100; min.Left = bar.Width - 150;
+            close.Left = bar.Width - S(50); max.Left = bar.Width - S(100); min.Left = bar.Width - S(150);
         };
         close.Click += delegate { Close(); };
         max.Click += delegate { WindowBehavior.ToggleMaximize(this); };
@@ -472,8 +519,9 @@ internal sealed partial class DashboardWindow : Form
             Point p = PointToClient(screen);
             if (WindowState == FormWindowState.Normal)
             {
-                bool left = p.X >= 0 && p.X < ResizeBorder, right = p.X >= Width - ResizeBorder && p.X < Width;
-                bool top = p.Y >= 0 && p.Y < ResizeBorder, bottom = p.Y >= Height - ResizeBorder && p.Y < Height;
+                int edge = S(ResizeBorder);
+                bool left = p.X >= 0 && p.X < edge, right = p.X >= Width - edge && p.X < Width;
+                bool top = p.Y >= 0 && p.Y < edge, bottom = p.Y >= Height - edge && p.Y < Height;
                 int hit = top ? (left ? 13 : right ? 14 : 12) : bottom ? (left ? 16 : right ? 17 : 15) : left ? 10 : right ? 11 : 0;
                 if (hit != 0) { m.Result = new IntPtr(hit); return; }
             }
@@ -564,7 +612,7 @@ internal sealed partial class DashboardWindow : Form
         hero.Controls.Add(loginButton); hero.Controls.Add(repairButton);
         InitializeComponent();
 
-        gameCard.Controls.Add(new UiIcon { Symbol = UiSymbol.Game, Bounds = new Rectangle(20, 20, 44, 44) });
+        gameCard.Controls.Add(new UiIcon { Symbol = UiSymbol.Game, Bounds = R(20, 20, 44, 44) });
         Label gameTitle = Label("要打游戏？", 12, true, SurfaceColor.Ink, 78, 16, 400, 28);
         Label gameBody = Label("开启游戏模式，记录卡顿是无线、校园网还是你自己的下载造成的", 10, false, SurfaceColor.Muted, 79, 46, 500, 24);
         gameTitle.Name = "HomeGameTitle"; gameBody.Name = "HomeGameBody";
@@ -574,16 +622,16 @@ internal sealed partial class DashboardWindow : Form
         gameButton.Click += delegate { OpenGameMode(true); };
         gameCard.Controls.Add(gameButton);
 
-        eventsCard.Controls.Add(new UiIcon { Symbol = UiSymbol.Clock, Disc = false, Tint = SurfaceColor.Muted, Bounds = new Rectangle(22, 21, 22, 22) });
+        eventsCard.Controls.Add(new UiIcon { Symbol = UiSymbol.Clock, Disc = false, Tint = SurfaceColor.Muted, Bounds = R(22, 21, 22, 22) });
         Label eventsTitle = Label("最近发生", 12, true, SurfaceColor.Ink, 54, 16, 200, 30);
         eventsTitle.Name = "HomeEventsTitle"; eventsCard.Controls.Add(eventsTitle);
-        Label allLogs = new UiLink { Name = "HomeAllLogs", Text = "查看全部日志  ›", Font = new Font(UiFont.Family, 9.5f), Location = new Point(0, 19), Size = new Size(130, 28), TextAlign = ContentAlignment.MiddleRight, ForeColor = SurfaceColor.Blue };
+        Label allLogs = new UiLink { Name = "HomeAllLogs", Text = "查看全部日志  ›", Font = new Font(UiFont.Family, 9.5f), Location = UiScale.Pt(0, 19), Size = UiScale.Sz(130, 28), TextAlign = ContentAlignment.MiddleRight, ForeColor = SurfaceColor.Blue };
         allLogs.Click += delegate { OpenLog(); };
         eventsCard.Controls.Add(allLogs);
         recentLines = new Label[5];
         for (int i = 0; i < recentLines.Length; i++)
         {
-            recentLines[i] = new TimelineLabel { Text = i == 0 ? "还没有记录。登录、掉线和自动恢复都会显示在这里。" : "", Font = new Font("Microsoft YaHei UI", 9.5f), ForeColor = SurfaceColor.Muted, BackColor = Color.White, Bounds = new Rectangle(22, 56 + i * 30, 600, 30), AutoEllipsis = true };
+            recentLines[i] = new TimelineLabel { Text = i == 0 ? "还没有记录。登录、掉线和自动恢复都会显示在这里。" : "", Font = new Font("Microsoft YaHei UI", 10f), ForeColor = SurfaceColor.Muted, BackColor = Color.White, Bounds = R(22, 58 + i * RecentLineHeight, 600, RecentLineHeight), AutoEllipsis = true };
             eventsCard.Controls.Add(recentLines[i]);
         }
     }
@@ -601,7 +649,7 @@ internal sealed partial class DashboardWindow : Form
         {
         home.AutoScrollPosition = Point.Empty;
         if (arrangeOther) otherPage.AutoScrollPosition = Point.Empty;
-        Size viewport = new Size(content.Width, Math.Max(0, content.Height - 40));
+        Size viewport = new Size(content.Width, Math.Max(0, content.Height - Caption));
         home.Size = viewport;
         if (arrangeOther) otherPage.Size = viewport;
         if (speedup != null) speedup.Size = viewport;
@@ -609,35 +657,38 @@ internal sealed partial class DashboardWindow : Form
         // The previous page can still be on screen while Home/Tools is being
         // prepared. Do not reflow it using the destination's layout.
         if (!arrangeOther) return;
-        int pageWidth = Math.Max(1, content.Width - 40);
-        if (pageTitle != null) pageTitle.SetBounds(22, 12, Math.Max(400, pageWidth - 20), 44);
-        if (pageBody != null) pageBody.SetBounds(24, 58, Math.Max(400, pageWidth - 20), 28);
+        int pageLeft, pageWidth;
+        PageFrame(out pageLeft, out pageWidth);
+        if (pageTitle != null) pageTitle.SetBounds(pageLeft + S(2), S(10), pageWidth - S(4), Math.Max(pageTitle.Height, S(44)));
+        if (pageBody != null) pageBody.SetBounds(pageLeft + S(4), S(58), pageWidth - S(4), Math.Max(pageBody.Height, S(28)));
         if (currentPage == GamePage) { ArrangeGameSurface(); return; }
         if (currentPage == CheckupPage) { ArrangeCheckupSurface(); return; }
-        // Settings: two columns when wide, one stacked column otherwise.
-        bool widePage = pageWidth >= 960;
+        // Settings: two columns when there is room, one stacked column otherwise.
+        // Card.Name keeps the card's logical top in the two-column arrangement.
+        bool widePage = pageWidth >= S(900);
         CardPanel[] cards = otherPage.Controls.OfType<CardPanel>().ToArray();
-        int stackY = 100;
+        int stackY = S(PageTop);
+        int gap = S(16);
         foreach (CardPanel card in cards.OrderBy(c => Int32.Parse(c.Name)).ThenBy(c => (c.Tag as string) == "left" ? 0 : (c.Tag as string) == "right" ? 1 : 2))
         {
             string placement = card.Tag as string;
             if (widePage && (placement == "left" || placement == "right"))
             {
-                int columnWidth = (pageWidth - 16) / 2;
-                card.Top = Int32.Parse(card.Name);
-                card.Left = placement == "left" ? 20 : 20 + columnWidth + 16;
-                card.Width = placement == "left" ? columnWidth : pageWidth - columnWidth - 16;
+                int columnWidth = (pageWidth - gap) / 2;
+                card.Top = S(Int32.Parse(card.Name));
+                card.Left = placement == "left" ? pageLeft : pageLeft + columnWidth + gap;
+                card.Width = placement == "left" ? columnWidth : pageWidth - columnWidth - gap;
             }
             else
             {
-                card.Left = 20;
+                card.Left = pageLeft;
                 card.Width = pageWidth;
-                if (widePage) card.Top = Int32.Parse(card.Name);
-                else { card.Top = stackY; stackY += card.Height + 16; }
+                if (widePage) card.Top = S(Int32.Parse(card.Name));
+                else { card.Top = stackY; stackY += card.Height + gap; }
             }
             FitCardContents(card);
         }
-        otherPage.AutoScrollMinSize = new Size(0, cards.Length == 0 ? 0 : cards.Max(c => c.Bottom) + 24);
+        otherPage.AutoScrollMinSize = new Size(0, cards.Length == 0 ? 0 : cards.Max(c => c.Bottom) + S(24));
         }
         finally
         {
@@ -648,9 +699,11 @@ internal sealed partial class DashboardWindow : Form
         }
     }
 
+    private const int PageTop = 100, RecentLineHeight = 32;
+
     private void BuildOtherPage()
     {
-        pageTitle = Label("", 20, true, UiColor.Ink, 22, 12, 900, 44);
+        pageTitle = Label("", 20, true, UiColor.Ink, 22, 10, 900, 44);
         pageBody = Label("", 10, false, UiColor.Muted, 24, 58, 900, 28);
         pageTitle.Name = "PageTitle"; pageBody.Name = "PageBody";
         otherPage.Controls.Add(pageTitle);
@@ -678,7 +731,7 @@ internal sealed partial class DashboardWindow : Form
         {
             currentPage = page;
             if (page == ToolsPage && speedup == null)
-            { speedup = new SpeedupView { Visible = false, Location = new Point(-10000, 40) }; content.Controls.Add(speedup); }
+            { speedup = new SpeedupView { Visible = false, Location = new Point(-10000, Caption) }; content.Controls.Add(speedup); }
             if (page != HomePage && page != ToolsPage)
             {
                 PageSurface surface;
@@ -687,7 +740,7 @@ internal sealed partial class DashboardWindow : Form
                     Panel unused = otherPage;
                     if (!pageCache.Values.Any(entry => entry.Panel == unused)) { content.Controls.Remove(unused); unused.Dispose(); }
                     otherPage = new BufferedPanel { BackColor = UiColor.Canvas, AutoScroll = true, Visible = false,
-                        Bounds = new Rectangle(-10000, 40, home.Width, home.Height) };
+                        Bounds = new Rectangle(-10000, Caption, home.Width, home.Height) };
                     UiSurface.AttachCardShadows(otherPage);
                     otherPage.SuspendLayout(); content.Controls.Add(otherPage);
                     try
@@ -730,7 +783,7 @@ internal sealed partial class DashboardWindow : Form
         var pages = new List<Control> { home };
         pages.AddRange(pageCache.Values.Select(entry => (Control)entry.Panel));
         if (speedup != null) pages.Add(speedup);
-        UiPageDeck.Activate(content, pages, destination, new Point(0, 40));
+        UiPageDeck.Activate(content, pages, destination, new Point(0, Caption));
     }
 
     private static IEnumerable<AntdUI.Input> DescendantInputs(Control parent)
@@ -752,8 +805,8 @@ internal sealed partial class DashboardWindow : Form
     private CardPanel PageCard(int y, int height)
     {
         CardPanel card = Card(otherPage);
-        card.Name = y.ToString();
-        card.Bounds = new Rectangle(20, y, Math.Max(1, otherPage.Width - 40), height);
+        card.Name = y.ToString();   // logical top, scaled when the page is arranged
+        card.Bounds = new Rectangle(S(20), S(y), Math.Max(1, otherPage.Width - S(40)), S(height));
         return card;
     }
 
@@ -766,13 +819,13 @@ internal sealed partial class DashboardWindow : Form
 
     private static void AddRule(Panel parent, int y, int width)
     {
-        parent.Controls.Add(new Panel { Location = new Point(24, y), Size = new Size(width, 1), BackColor = SurfaceColor.Border });
+        parent.Controls.Add(new Panel { Location = UiScale.Pt(24, y), Size = new Size(S(width), 1), BackColor = SurfaceColor.Border });
     }
 
     private static ComboBox Choice(int x, int y, int width, string[] options)
     {
-        var box = new UiCombo { Location = new Point(x, y), Width = width, Height = 36,
-            Font = new Font("Microsoft YaHei UI", 10), ItemHeight = 28,
+        var box = new UiCombo { Location = UiScale.Pt(x, y), Width = S(width), Height = S(36),
+            Font = new Font("Microsoft YaHei UI", 10), ItemHeight = S(28),
             BackColor = Color.White, ForeColor = UiColor.Ink, FlatStyle = FlatStyle.Standard };
         box.Items.AddRange(options);
         return box;
@@ -830,16 +883,16 @@ internal sealed partial class DashboardWindow : Form
         bool hasAccount = saved != null && !String.IsNullOrEmpty(saved.username);
         var accountState = new StatePill { Name = "AccountSavedState", Text = hasAccount ? "已保存 · " + saved.username : "尚未保存",
             Font = new Font("Microsoft YaHei UI", 9.5f), ForeColor = hasAccount ? SurfaceColor.Green : SurfaceColor.Muted, BackColor = Color.White };
-        accountState.Size = new Size(Math.Min(220, TextRenderer.MeasureText(accountState.Text, accountState.Font).Width + 40), 28);
+        accountState.Size = new Size(Math.Min(S(220), TextRenderer.MeasureText(accountState.Text, accountState.Font).Width + S(40)), S(28));
         account.Controls.Add(accountState);
         account.Controls.Add(Label("账号", 10, true, SurfaceColor.Ink, 24, 82, 60, 28));
         AntdUI.Input user = AppUiTheme.Input(hasAccount ? saved.username : "");
-        user.Name = "AccountUser"; user.AccessibleName = "校园网账号"; user.TabIndex = 0; user.SetBounds(88, 76, 300, 38);
+        user.Name = "AccountUser"; user.AccessibleName = "校园网账号"; user.TabIndex = 0; user.Bounds = R(88, 76, 300, 38);
         account.Controls.Add(user);
         account.Controls.Add(Label("密码", 10, true, SurfaceColor.Ink, 24, 134, 60, 28));
         AntdUI.Input password = AppUiTheme.Input("");
         password.Name = "AccountPassword"; password.AccessibleName = "校园网密码"; password.TabIndex = 1; password.UseSystemPasswordChar = true;
-        password.SetBounds(88, 128, 300, 38);
+        password.Bounds = R(88, 128, 300, 38);
         account.Controls.Add(password);
         Label passwordHint = Label(hasAccount ? "留空表示不修改密码" : "第一次保存需要填写密码", 9, false, SurfaceColor.Muted, 90, 170, 300, 24);
         passwordHint.Name = "AccountPasswordHint"; account.Controls.Add(passwordHint);
@@ -853,12 +906,13 @@ internal sealed partial class DashboardWindow : Form
         account.Controls.Add(test); account.Controls.Add(save);
         account.Resize += delegate
         {
-            int field = Math.Max(160, account.Width - 112);
+            int field = Math.Max(S(160), account.Width - S(112));
             user.Width = password.Width = field;
-            accountState.Location = new Point(Math.Max(accountHeading.Left + 120, account.Width - accountState.Width - 22), 24);
-            accountHeading.Width = Math.Max(80, accountState.Left - accountHeading.Left - 8);
-            int buttons = account.Width - 48;
-            test.SetBounds(24, 246, (int)(buttons * .62), 44); save.SetBounds(test.Right + 12, 246, buttons - test.Width - 12, 44);
+            accountState.Location = new Point(Math.Max(accountHeading.Left + S(120), account.Width - accountState.Width - S(22)), S(24));
+            accountHeading.Width = Math.Max(S(80), accountState.Left - accountHeading.Left - S(8));
+            passwordHint.Width = carrierHint.Width = Math.Max(S(120), account.Width - passwordHint.Left - S(24));
+            int buttons = account.Width - S(48);
+            test.SetBounds(S(24), S(246), (int)(buttons * .62), S(44)); save.SetBounds(test.Right + S(12), S(246), buttons - test.Width - S(12), S(44));
         };
 
         CardPanel online = ColumnCard(100, 318, "right");
@@ -879,11 +933,11 @@ internal sealed partial class DashboardWindow : Form
         interval.SelectedIndex = seconds == 30 ? 0 : seconds == 60 ? 2 : 1;
         interval.SelectedIndexChanged += delegate { if (!updatingSettings) SaveKeepOnline(null, null, interval.SelectedIndex == 0 ? 30 : interval.SelectedIndex == 2 ? 60 : 45, null); };
         online.Controls.Add(interval);
-        var quick = new UiCheck { Name = "SettingsQuickRecheck", Text = "网络变化后马上复查", Checked = s.quickRecheck != false, Location = new Point(24, 276), Size = new Size(300, 30),
+        var quick = new UiCheck { Name = "SettingsQuickRecheck", Text = "网络变化后马上复查", Checked = s.quickRecheck != false, Location = UiScale.Pt(24, 276), Size = UiScale.Sz(300, 30),
             Font = new Font("Microsoft YaHei UI", 10), ForeColor = SurfaceColor.Ink, AccessibleName = "网络变化后马上复查" };
         quick.CheckedChanged += delegate { if (!updatingSettings) SaveKeepOnline(null, null, null, quick.Checked); };
         online.Controls.Add(quick);
-        online.Resize += delegate { mode.Width = interval.Width = Math.Max(160, online.Width - 154); };
+        online.Resize += delegate { mode.Width = interval.Width = Math.Max(S(160), online.Width - S(154)); };
 
         CardPanel general = ColumnCard(434, 236, "left");
         Heading(general, UiSymbol.Settings, "常规");
@@ -905,7 +959,9 @@ internal sealed partial class DashboardWindow : Form
 
         CardPanel tools = ColumnCard(434, 236, "right");
         Heading(tools, UiSymbol.Tools, "高级工具");
-        tools.Controls.Add(Label("镜像测速与换源、多连接下载、DNS 设置。适合写代码、经常下载大文件的同学。", 10, false, SurfaceColor.Muted, 24, 70, 420, 50));
+        Label toolsBody = Label("镜像测速与换源、多连接下载、DNS 设置。适合写代码、经常下载大文件的同学。", 10, false, SurfaceColor.Muted, 24, 70, 420, 50);
+        toolsBody.Name = "SettingsToolsBody"; tools.Controls.Add(toolsBody);
+        tools.Resize += delegate { toolsBody.Width = Math.Max(S(120), tools.Width - S(48)); };
         FlatAction openTools = Button("打开高级工具", Color.White, SurfaceColor.Blue, 24, 132, 200, 42);
         openTools.Name = "SettingsOpenTools"; openTools.ForeColor = SurfaceColor.Blue; openTools.Symbol = UiSymbol.External;
         openTools.Click += delegate { ShowPage(ToolsPage); };
@@ -935,7 +991,7 @@ internal sealed partial class DashboardWindow : Form
         FlatAction portal = Button("打开认证页", Color.White, SurfaceColor.Ink, 348, 140, 150, 40);
         portal.Name = "SettingsOpenPortal"; portal.Symbol = UiSymbol.External; portal.Click += delegate { OpenPortal(); };
         about.Controls.Add(logs); about.Controls.Add(checkEnvironment); about.Controls.Add(portal);
-        foreach (FlatAction button in new[] { logs, checkEnvironment, portal }) button.Top = 146;
+        foreach (FlatAction button in new[] { logs, checkEnvironment, portal }) button.Top = S(146);
     }
 
     private bool SaveAccountPage(AntdUI.Input account, AntdUI.Input password)
@@ -977,15 +1033,15 @@ internal sealed partial class DashboardWindow : Form
         Label heading = Label(title, 11, true, UiColor.Ink, 24, y + 2, 370, 28);
         Label detail = Label(subtitle, 9, false, UiColor.Muted, 24, y + 30, 430, 24);
         card.Controls.Add(heading); card.Controls.Add(detail);
-        var toggle = new ModernSwitch { Name = name, Location = new Point(461, y + 12), Value = enabled, AccessibleName = title, Fill = SurfaceColor.Blue };
+        var toggle = new ModernSwitch { Name = name, Location = UiScale.Pt(461, y + 12), Value = enabled, AccessibleName = title, Fill = SurfaceColor.Blue };
         toggle.Changed += delegate { if (!updatingSettings) changed(toggle.Value); };
         card.Controls.Add(toggle);
         Panel separator = null;
-        if (rule) { separator = new Panel { Location = new Point(24, y + 66), Size = new Size(520, 1), BackColor = SurfaceColor.Border }; card.Controls.Add(separator); }
+        if (rule) { separator = new Panel { Location = UiScale.Pt(24, y + 66), Size = new Size(S(520), 1), BackColor = SurfaceColor.Border }; card.Controls.Add(separator); }
         card.Resize += delegate {
-            toggle.Left = card.Width - 82;
-            heading.Width = detail.Width = Math.Max(120, toggle.Left - 40);
-            if (separator != null) separator.Width = card.Width - 48;
+            toggle.Left = card.Width - toggle.Width - S(30);
+            heading.Width = detail.Width = Math.Max(S(120), toggle.Left - heading.Left - S(16));
+            if (separator != null) separator.Width = card.Width - S(48);
         };
     }
 

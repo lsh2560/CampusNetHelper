@@ -46,7 +46,7 @@ internal static class Verify
             string[] names = DashboardWindow.NavigationPages;
             foreach (int width in new[] { 1500, 1120, 1500 })
             {
-                window.Size = new Size(width, 1000);
+                window.Size = UiScale.Sz(width, 1000);
                 for (int i = 0; i < names.Length; i++)
                 {
                     pageMethod.Invoke(window, new object[] { names[i] });
