@@ -29,7 +29,7 @@ internal static class AntdComponentsVerify
     private static void Run(string[] args)
     {
         string folder = Path.GetFullPath(args[0]); Directory.CreateDirectory(folder);
-        foreach (string field in new[] { "Data", "Secret", "Log", "Settings", "RecoveryState", "MonitorStatus", "Startup" })
+        foreach (string field in new[] { "Data", "Secret", "Log", "Settings", "RecoveryState", "MonitorStatus", "OutageHistory", "Startup" })
             typeof(AppPaths).GetField(field).SetValue(null, field == "Data" ? folder : Path.Combine(folder, field + ".json"));
         AppSettings.Save(new SettingsRecord { autoLogin = false, priorityMode = "Off", minimizeToTray = false });
         byte[] settings = File.ReadAllBytes(AppPaths.Settings);

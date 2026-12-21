@@ -15,6 +15,10 @@ internal sealed partial class DashboardWindow
     private Label gameWifiSignal, gameWifiDetail, gameWifiRoams;
     private CardPanel checkHero, checkResults, checkNetwork, checkQuality, checkAdvice, checkTools;
     private ConnectionRoute diagnosisRoute;
+    private FlatAction diagnosisFix;
+    private NetworkFix currentFix;
+    private string fixAdapter;
+    private bool fixing;
 
     private void ArrangeHomeSurface()
     {
@@ -33,9 +37,28 @@ internal sealed partial class DashboardWindow
         eventsCard.SetBounds(x, gameCard.Bottom + gap, width, S(58 + recentLines.Length * RecentLineHeight + 18));
         eventsCard.Controls.OfType<Label>().First(l => l.Name == "HomeAllLogs").SetBounds(width - S(160), S(18), S(138), S(28));
         foreach (Label line in recentLines) line.Width = width - S(44);
-        ArrangeOutageCard(x, eventsCard.Bottom + gap, width);
+        ArrangeQualityCard(x, eventsCard.Bottom + gap, width);
+        ArrangeOutageCard(x, qualityCard.Bottom + gap, width);
         home.AutoScrollMinSize = new Size(0, outageCard.Bottom + S(20));
-        foreach (CardPanel card in new[] { hero, gameCard, eventsCard, outageCard }) FitCardContents(card);
+        foreach (CardPanel card in new[] { hero, gameCard, eventsCard, qualityCard, outageCard }) FitCardContents(card);
+    }
+
+    private void ArrangeQualityCard(int x, int y, int width)
+    {
+        qualityCard.SetBounds(x, y, width, S(QualityCardHeight));
+        Label scope = qualityCard.Controls.OfType<Label>().First(l => l.Name == "HomeQualityScope");
+        scope.SetBounds(width - S(24 + 300), S(20), S(300), scope.Height);
+        int inner = width - S(48);
+        int column = inner / qualityValues.Length;
+        for (int i = 0; i < qualityValues.Length; i++)
+        {
+            int left = S(24) + i * column;
+            qualityValues[i].SetBounds(left, S(58), column - S(12), qualityValues[i].Height);
+            Label caption = qualityCard.Controls.OfType<Label>().First(l => l.Name == "HomeQualityCaption" + i);
+            caption.SetBounds(left, S(94), column - S(12), caption.Height);
+        }
+        qualityStrip.SetBounds(S(24), S(132), inner, S(QualityStripHeight));
+        qualityHeadline.SetBounds(S(24), S(132 + QualityStripHeight + 36), inner, qualityHeadline.Height);
     }
 
     private void ArrangeOutageCard(int x, int y, int width)
@@ -188,6 +211,9 @@ internal sealed partial class DashboardWindow
         Heading(checkResults, UiSymbol.List, "体检结果");
         diagnosisSummary = Label("点“开始体检”后显示每一项的结果", 9, false, SurfaceColor.Muted, 68, 54, 620, 24);
         diagnosisSummary.Name = "DiagnosisSummary"; checkResults.Controls.Add(diagnosisSummary);
+        Label export = new UiLink { Name = "DiagnosisExport", Text = "导出报修报告  ›", Font = new Font(UiFont.Family, 9.5f), Location = UiScale.Pt(0, 19), Size = UiScale.Sz(150, 28), TextAlign = ContentAlignment.MiddleRight, ForeColor = SurfaceColor.Blue, AccessibleName = "导出报修报告" };
+        export.Click += delegate { ExportRepairReport(); };
+        checkResults.Controls.Add(export); export.BringToFront();
         string[] names = { "网络适配器", "Wi-Fi / 有线连接", "IP 地址", "宿舍网关", "本机 DNS 配置", "校园网认证", "学校认证页", "网关稳定性" };
         UiSymbol[] rowIcons = { UiSymbol.Router, UiSymbol.Wifi, UiSymbol.Info, UiSymbol.Router, UiSymbol.Globe, UiSymbol.Shield, UiSymbol.Globe, UiSymbol.Chart };
         diagnosisStates = new Label[names.Length]; diagnosisDetails = new Label[names.Length];
@@ -227,6 +253,10 @@ internal sealed partial class DashboardWindow
         FlatAction portal = Button("打开认证页", Color.White, SurfaceColor.Ink, 196, 120, 160, 38); portal.Name = "CheckPortal"; portal.Symbol = UiSymbol.External;
         diagnosisRetry.Click += delegate { StartDetailedDiagnosis(diagnosisRun); }; portal.Click += delegate { OpenPortal(); };
         checkAdvice.Controls.Add(diagnosisRetry); checkAdvice.Controls.Add(portal);
+        diagnosisFix = Button("一键修复", SurfaceColor.Blue, Color.White, 24, 120, 320, 40);
+        diagnosisFix.Name = "DiagnosisFix"; diagnosisFix.Symbol = UiSymbol.Wrench; diagnosisFix.Visible = false;
+        diagnosisFix.Click += delegate { RunFix(currentFix); };
+        checkAdvice.Controls.Add(diagnosisFix);
 
         checkTools = ColumnCard(692, 256, "right");
         Heading(checkTools, UiSymbol.Tools, "小工具");
@@ -270,7 +300,8 @@ internal sealed partial class DashboardWindow
         int top = columns ? S(PageTop) : checkResults.Bottom + gap;
         checkNetwork.SetBounds(rightX, top, right, S(214));
         checkQuality.SetBounds(rightX, checkNetwork.Bottom + gap, right, S(184));
-        checkAdvice.SetBounds(rightX, checkQuality.Bottom + gap, right, S(176));
+        bool fixShown = currentFix != null;
+        checkAdvice.SetBounds(rightX, checkQuality.Bottom + gap, right, S(fixShown ? 226 : 176));
         checkTools.SetBounds(rightX, checkAdvice.Bottom + gap, right, S(256));
         foreach (CardPanel card in new[] { checkHero, checkResults, checkNetwork, checkQuality, checkAdvice, checkTools }) FitCardContents(card);
         int action = Math.Min(S(240), (left - S(60)) / 2);
@@ -280,6 +311,7 @@ internal sealed partial class DashboardWindow
         foreach (Label label in checkHero.Controls.OfType<Label>()) label.Width = Math.Max(1, (diagnosisRoute.Visible ? diagnosisRoute.Left : left - S(24)) - label.Left - S(8));
         foreach (SurfacePanel row in checkResults.Controls.OfType<SurfacePanel>()) row.Width = left - S(44);
         diagnosisSummary.Width = left - S(92);
+        checkResults.Controls.OfType<Label>().First(l => l.Name == "DiagnosisExport").SetBounds(left - S(24 + 150), S(19), S(150), S(28));
         for (int i = 0; i < diagnosisStates.Length; i++)
         {
             diagnosisStates[i].SetBounds(left - S(150), S(13), S(92), S(25));
@@ -291,8 +323,11 @@ internal sealed partial class DashboardWindow
         diagnosisLatency.SetBounds(S(20), S(66), right - S(40), S(50)); diagnosisLoss.SetBounds(S(20), S(124), right - S(40), S(50));
         diagnosisAdvice.SetBounds(S(24), S(62), right - S(48), S(52));
         int half = (right - S(60)) / 2;
-        diagnosisRetry.SetBounds(S(24), S(120), half, S(38));
-        checkAdvice.Controls.OfType<FlatAction>().First(b => b != diagnosisRetry).SetBounds(diagnosisRetry.Right + S(12), S(120), half, S(38));
+        int actionRow = fixShown ? 172 : 120;
+        diagnosisFix.Visible = fixShown;
+        diagnosisFix.SetBounds(S(24), S(120), right - S(48), S(40));
+        diagnosisRetry.SetBounds(S(24), S(actionRow), half, S(38));
+        checkAdvice.Controls.OfType<FlatAction>().First(b => b.Name == "CheckPortal").SetBounds(diagnosisRetry.Right + S(12), S(actionRow), half, S(38));
         otherPage.AutoScrollMinSize = new Size(0, Math.Max(checkResults.Bottom, checkTools.Bottom) + S(24));
     }
 }

@@ -146,9 +146,9 @@ internal sealed class SetupWindow : Form
                 try
                 {
                     ExtractPayload(staging, percentage => Ui(delegate { progress.Value = percentage; }));
-                    string destination = Path.Combine(root, "app-0.10.0");
+                    string destination = Path.Combine(root, "app-0.11.0");
                     if (Directory.Exists(destination))
-                        destination = Path.Combine(root, "app-0.10.0-" + DateTime.Now.ToString("yyyyMMddHHmmss"));
+                        destination = Path.Combine(root, "app-0.11.0-" + DateTime.Now.ToString("yyyyMMddHHmmss"));
                     Directory.Move(staging, destination);
                     installedExecutable = Path.Combine(destination, "CampusNetHelper.exe");
                     Ui(delegate { status.Text = "文件已安装，正在检查运行环境…"; progress.Value = 100; });

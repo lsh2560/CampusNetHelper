@@ -3,7 +3,7 @@
 $ErrorActionPreference = 'Stop'
 $base = Split-Path -Parent $MyInvocation.MyCommand.Path
 if ([string]::IsNullOrWhiteSpace($Destination)) {
-    $Destination = Join-Path (Split-Path -Parent $base) 'CampusNetHelper-Setup-0.10.0.exe'
+    $Destination = Join-Path (Split-Path -Parent $base) 'CampusNetHelper-Setup-0.11.0.exe'
 }
 $Destination = [IO.Path]::GetFullPath($Destination)
 $stage = Join-Path $env:TEMP ('campus-release-' + [Guid]::NewGuid().ToString('N'))
@@ -23,6 +23,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $base '校内网络稳定性.md') -Destination $stage
     Copy-Item -LiteralPath (Join-Path $base '优化说明.md') -Destination $stage
     Copy-Item -LiteralPath (Join-Path $base 'THIRD_PARTY_NOTICES.md') -Destination $stage
+    Copy-Item -LiteralPath (Join-Path $base 'LICENSE') -Destination $stage
 
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem

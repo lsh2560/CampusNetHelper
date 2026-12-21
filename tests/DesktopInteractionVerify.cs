@@ -87,7 +87,7 @@ internal static class DesktopInteractionVerify
         SetProcessDPIAware();
         string output = Path.GetFullPath(args[0]); Directory.CreateDirectory(output);
         string data = Path.Combine(output, "isolated-data"); Directory.CreateDirectory(data);
-        foreach (string n in new[] { "Data", "Secret", "Log", "Settings", "RecoveryState", "MonitorStatus", "Startup" })
+        foreach (string n in new[] { "Data", "Secret", "Log", "Settings", "RecoveryState", "MonitorStatus", "OutageHistory", "Startup" })
             typeof(AppPaths).GetField(n).SetValue(null, n == "Data" ? data : Path.Combine(data, n + ".json"));
         AppSettings.Save(new SettingsRecord { autoLogin = false, priorityMode = "Off", minimizeToTray = false });
         Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);

@@ -57,7 +57,7 @@ internal static class DashboardWindowBehaviorVerify
     {
         string output = Path.GetFullPath(args[0]);
         string data = Path.Combine(output, "isolated-data"); Directory.CreateDirectory(data);
-        foreach (string field in new[] { "Data", "Secret", "Log", "Settings", "RecoveryState", "MonitorStatus", "Startup" })
+        foreach (string field in new[] { "Data", "Secret", "Log", "Settings", "RecoveryState", "MonitorStatus", "OutageHistory", "Startup" })
             typeof(AppPaths).GetField(field).SetValue(null, field == "Data" ? data : Path.Combine(data, field + ".json"));
         AppSettings.Save(new SettingsRecord { autoLogin = false, priorityMode = "Off", minimizeToTray = false, carrier = "auto" });
         byte[] initialSettings = File.ReadAllBytes(AppPaths.Settings);

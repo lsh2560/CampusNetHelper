@@ -1,4 +1,5 @@
-﻿param([string]$OutputDirectory, [switch]$NoShortcuts)
+﻿# Shortcuts are opt-in (-Shortcuts) so a development build never repoints the installed app's shortcuts.
+param([string]$OutputDirectory, [switch]$Shortcuts, [switch]$NoShortcuts)
 
 $ErrorActionPreference = 'Stop'
 $base = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -15,7 +16,7 @@ if ($LASTEXITCODE -ne 0) { throw '图标工具编译失败。' }
 & $iconMaker (Join-Path $base 'icon-source.png') $icon $preview
 if ($LASTEXITCODE -ne 0) { throw '图标生成失败。' }
 $output = Join-Path $OutputDirectory 'CampusNetHelper.exe'
-$extraSources = @('TransferEngine.cs','SpeedupView.cs','WindowBehavior.cs','AntdUiControls.cs','UiMotion.cs','UiScale.cs','OutageHistory.cs','OutageHeatmap.cs','DesignControls.cs','BandwidthTestEngine.cs','NetworkSpeedTestView.cs','NetworkSpeedTestView.Designer.cs','CampusStability.cs','CampusStabilityView.cs','CampusDiagnostics.cs','DashboardWindow.Designer.cs','DashboardWindow.Surfaces.Designer.cs') | ForEach-Object { Join-Path $base $_ }
+$extraSources = @('TransferEngine.cs','SpeedupView.cs','WindowBehavior.cs','AntdUiControls.cs','UiMotion.cs','UiScale.cs','OutageHistory.cs','OutageHeatmap.cs','Updates.cs','CommandLine.cs','QualityHistory.cs','NetworkFixes.cs','RepairReport.cs','DesignControls.cs','BandwidthTestEngine.cs','NetworkSpeedTestView.cs','NetworkSpeedTestView.Designer.cs','CampusStability.cs','CampusStabilityView.cs','CampusDiagnostics.cs','DashboardWindow.Designer.cs','DashboardWindow.Surfaces.Designer.cs') | ForEach-Object { Join-Path $base $_ }
 $antdui = Join-Path $base 'lib\AntdUI.2.3.0\AntdUI.dll'
 if ((Get-FileHash -LiteralPath $antdui -Algorithm SHA256).Hash -ne '407B39BDE1EF89AB4AA9B37B9E1786E0229E2FB58F1A246EB146C08C90F611BD') { throw 'AntdUI 依赖校验失败。' }
 $uiReference = '/reference:' + $antdui
@@ -24,7 +25,7 @@ $manifest = '/win32manifest:' + (Join-Path $base 'app.manifest')
 if ($LASTEXITCODE -ne 0) { throw '编译失败。' }
 if ([IO.Path]::GetFullPath($antdui) -ne [IO.Path]::GetFullPath((Join-Path $OutputDirectory 'AntdUI.dll'))) { Copy-Item -LiteralPath $antdui -Destination (Join-Path $OutputDirectory 'AntdUI.dll') -Force }
 Copy-Item -LiteralPath (Join-Path $base 'lib\AntdUI.2.3.0\LICENSE') -Destination (Join-Path $OutputDirectory 'LICENSE.AntdUI.txt') -Force
-if (-not $NoShortcuts) {
+if ($Shortcuts -and -not $NoShortcuts) {
     $shell = New-Object -ComObject WScript.Shell
     $links = @((Join-Path ([Environment]::GetFolderPath('Desktop')) '稳连.lnk'), (Join-Path ([Environment]::GetFolderPath('Programs')) '稳连.lnk'))
     foreach ($linkPath in $links) {
@@ -37,4 +38,4 @@ if (-not $NoShortcuts) {
     }
 }
 Write-Output "软件已生成：$output"
-if (-not $NoShortcuts) { Write-Output '桌面和开始菜单快捷方式已创建。' }
+if ($Shortcuts -and -not $NoShortcuts) { Write-Output '桌面和开始菜单快捷方式已创建。' }

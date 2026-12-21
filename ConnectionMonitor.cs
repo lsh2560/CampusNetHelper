@@ -190,14 +190,18 @@ internal sealed class ConnectionMonitor
 
     private ConnectionMonitor(bool startup) { startedAtLogin = startup; }
 
-    public static void NotifyManualLogin()
+    public static void NotifyManualLogin() { WakeNow(); }
+
+    // Asks a running monitor to check right away; false when none is running.
+    public static bool WakeNow()
     {
         try
         {
             using (EventWaitHandle signal = EventWaitHandle.OpenExisting(RuntimeNames.Name("Wake")))
                 signal.Set();
+            return true;
         }
-        catch { /* The monitor may be disabled or stopping. */ }
+        catch { return false; /* The monitor may be disabled or stopping. */ }
     }
 
     // Closing the window leaves recovery running while "keep online" is on. The
@@ -247,6 +251,15 @@ internal sealed class ConnectionMonitor
     {
         var menu = new ContextMenuStrip();
         menu.Items.Add("打开稳连", null, delegate { OpenWindow(); });
+        // Goes through the normal check: a login is only sent after the portal asks twice.
+        menu.Items.Add("立即复查连接", null, delegate { AppLog.Write("已从托盘请求立即复查"); monitor.manualWake.Set(); });
+        menu.Items.Add("网络体检", null, delegate { OpenWindow("--page checkup"); });
+        menu.Items.Add("查看运行日志", null, delegate
+        {
+            try { if (File.Exists(AppPaths.Log)) Process.Start("notepad.exe", "\"" + AppPaths.Log + "\"").Dispose(); }
+            catch (Exception ex) { AppLog.Write("无法打开日志：" + ex.Message); }
+        });
+        menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("退出自动保持在线", null, delegate
         {
             AppLog.Write("已从托盘退出后台监控");
@@ -261,9 +274,9 @@ internal sealed class ConnectionMonitor
         return tray;
     }
 
-    private static void OpenWindow()
+    private static void OpenWindow(string arguments = "")
     {
-        try { Process.Start(new ProcessStartInfo(AppPaths.Executable) { UseShellExecute = false }).Dispose(); }
+        try { Process.Start(new ProcessStartInfo(AppPaths.Executable, arguments) { UseShellExecute = false }).Dispose(); }
         catch (Exception ex) { AppLog.Write("无法打开主界面：" + ex.Message); }
     }
 
@@ -413,6 +426,12 @@ internal sealed class ConnectionMonitor
         wake.Set();
     }
 
+    // Feeds the home page's 24-hour quality strip; kept on this machine only.
+    private static void RecordQuality(int gatewayMs, int portalMs, string state)
+    {
+        QualityHistory.Append(AppPaths.Quality, new QualitySample { Ticks = DateTime.UtcNow.Ticks, GatewayMs = gatewayMs, PortalMs = portalMs, State = state });
+    }
+
     private void LogCondition(string value, string message)
     {
         if (lastCondition != value) { AppLog.Write(message); lastCondition = value; }
@@ -502,6 +521,7 @@ internal sealed class ConnectionMonitor
                 link.State == LinkState.NoIp ? "网卡尚未取得有效 IP 或网关" : "网络连接已断开";
             LogCondition(link.State.ToString(), detail + "，暂不进行认证");
             MonitorStatusStore.Publish("disconnected", detail, 0);
+            if (seenOnline) RecordQuality(-1, -1, QualitySample.Down);
             nextCheck = DateTime.UtcNow.AddSeconds(15);
             return;
         }
@@ -515,7 +535,10 @@ internal sealed class ConnectionMonitor
         }
 
         lastProbeAt = DateTime.UtcNow;
+        int gatewayMs = QualityHistory.PingGateway(link.Gateway);
+        var portalClock = Stopwatch.StartNew();
         PortalState result = PortalProbe.Check();
+        int portalMs = (int)Math.Min(int.MaxValue, portalClock.ElapsedMilliseconds);
         if (eventVersion != versionAtCheckStart || PortalProbe.Link().Identity != link.Identity)
         {
             awaitingConfirmation = false;
@@ -525,6 +548,10 @@ internal sealed class ConnectionMonitor
             nextCheck = DateTime.UtcNow.AddSeconds(4);
             return;
         }
+        // Before the first sign-in after Windows starts, "login required" is expected, not a drop.
+        if (result != PortalState.AuthenticationRequired || seenOnline)
+            RecordQuality(gatewayMs, result == PortalState.Unknown ? -1 : portalMs,
+                result == PortalState.Online ? QualitySample.Ok : result == PortalState.Unknown ? QualitySample.Unknown : QualitySample.Auth);
         if (result == PortalState.Online)
         {
             if (lastCondition != "online") AppLog.Write("校园网认证在线");

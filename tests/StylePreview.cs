@@ -63,6 +63,23 @@ internal static class StylePreview
         }
     }
 
+    // Sample quality: steady most of the day, a slow evening hour and one short drop.
+    private static void SeedQuality()
+    {
+        DateTime start = DateTime.UtcNow.AddHours(-24);
+        var random = new Random(11);
+        for (DateTime t = start; t < DateTime.UtcNow; t = t.AddSeconds(45))
+        {
+            int hourLocal = t.ToLocalTime().Hour;
+            if (hourLocal >= 2 && hourLocal < 7) continue;   // laptop asleep
+            bool evening = hourLocal == 22;
+            bool drop = t > DateTime.UtcNow.AddHours(-5) && t < DateTime.UtcNow.AddHours(-5).AddMinutes(3);
+            var sample = new QualitySample { Ticks = t.Ticks, GatewayMs = evening ? 60 + random.Next(80) : 2 + random.Next(6),
+                PortalMs = 120 + random.Next(120), State = drop ? QualitySample.Auth : QualitySample.Ok };
+            if (evening && random.Next(6) == 0) sample.GatewayMs = -1;
+            QualityHistory.Append(AppPaths.Quality, sample);
+        }
+    }
     // Sample drops for the heatmap: a recurring late-evening drop plus scattered ones.
     private static void SeedOutages()
     {
@@ -91,6 +108,8 @@ internal static class StylePreview
             typeof(AppPaths).GetField(name).SetValue(null, name == "Data" ? data : Path.Combine(data, name + ".json"));
         AppSettings.Save(new SettingsRecord { priorityMode = "Off", autoLogin = false, carrier = "auto", checkIntervalSeconds = 45 });
         SeedOutages();
+        if (Directory.Exists(AppPaths.Quality)) Directory.Delete(AppPaths.Quality, true);
+        SeedQuality();
         Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
         File.WriteAllText(Path.Combine(output, "fonts.txt"), "numeric=" + UiFont.NumericFamily);
 
@@ -118,7 +137,7 @@ internal static class StylePreview
                     string[] samples = { "13:02    认证掉线，已自动恢复", "13:01    检测到校园网认证失效", "11:41    网络正常", "08:15    已登录校园网", "08:15    自动保持在线已启动" };
                     for (int i = 0; i < lines.Length; i++) { lines[i].Text = "●   " + samples[i]; lines[i].ForeColor = i == 1 ? Color.FromArgb(154, 95, 18) : SurfaceColor.Ink; }
                     Pump(900);
-                    Invoke(w, "RefreshOutageCard", true); Pump(200);
+                    Invoke(w, "RefreshQualityCard", true); Invoke(w, "RefreshOutageCard", true); Pump(200);
                     Panel homeScroll = Field<Panel>(w, "home");
                     homeScroll.AutoScrollPosition = new Point(0, 2000); Pump(150);
                     Capture(w, Path.Combine(output, "page-1-scroll.png"));
@@ -133,9 +152,11 @@ internal static class StylePreview
                 if (page == DashboardWindow.CheckupPage)
                 {
                     SetField(w, "lastDiagnosis", new DiagnosisSnapshot {
-                        States = new[] { "正常", "正常", "正常", "正常", "正常", "正常", "正常", "有波动" },
+                        States = new[] { "正常", "正常", "正常", "正常", "正常", "正常", "正常", "需关注" },
                         Details = new[] { "WLAN 已启用", "已连接 USCWIFI（5 GHz）", "192.0.2.10", "192.0.2.1 · 6 ms", "已配置 2 个 DNS", "校园网认证在线", "学校认证页可以访问", "10 次中 1 次延迟偏高" },
                         Summary = "8 项中 7 项正常，1 项有波动", Latency = "延迟  6 ms（网关）", Loss = "未响应  0 / 10", Advice = "网关偶尔延迟偏高，多半是无线干扰。可以打开游戏模式记录一段时间再看。" });
+                    SetField(w, "currentFix", NetworkFixes.Choose(Field<DiagnosisSnapshot>(w, "lastDiagnosis"), true, false));
+                    SetField(w, "arrangedPage", null); Invoke(w, "ArrangePages");
                     Invoke(w, "RenderDiagnosisState");
                     Pump(600);
                     foreach (Label label in All(w).OfType<Label>())

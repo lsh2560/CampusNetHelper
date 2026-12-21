@@ -1,0 +1,41 @@
+name: 构建与检查
+
+on:
+  push:
+    branches: [main, 'feat/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # The .NET Framework 4.8 C# compiler ships with Windows; no SDK is needed.
+      - name: 编译程序
+        shell: powershell
+        run: .\Build-App.ps1 -OutputDirectory build
+
+      - name: 核心检查
+        shell: powershell
+        run: .\tests\Verify.ps1
+
+      - name: 认证检查（本机回环模拟，不连学校服务器）
+        shell: powershell
+        run: .\tests\Verify-Portal.ps1
+
+      - name: 生成安装包
+        shell: powershell
+        run: .\Release-Package.ps1 -Destination "$env:RUNNER_TEMP\CampusNetHelper-Setup.exe"
+
+      - name: 上传安装包
+        uses: actions/upload-artifact@v4
+        with:
+          name: CampusNetHelper-Setup
+          path: ${{ runner.temp }}\CampusNetHelper-Setup.exe
+          if-no-files-found: error

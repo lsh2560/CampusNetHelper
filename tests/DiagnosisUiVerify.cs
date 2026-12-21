@@ -51,7 +51,7 @@ internal static class DiagnosisUiVerify
         SetProcessDPIAware();
         string output = Path.GetFullPath(args[0]); Directory.CreateDirectory(output);
         string data = Path.Combine(output, "isolated-data"); Directory.CreateDirectory(data);
-        foreach (string name in new[] { "Data", "Secret", "Log", "Settings", "RecoveryState", "MonitorStatus", "Startup" })
+        foreach (string name in new[] { "Data", "Secret", "Log", "Settings", "RecoveryState", "MonitorStatus", "OutageHistory", "Startup" })
             typeof(AppPaths).GetField(name).SetValue(null, name == "Data" ? data : Path.Combine(data, name + ".json"));
         AppSettings.Save(new SettingsRecord { autoLogin = false, priorityMode = "Off", minimizeToTray = false });
         byte[] initial = File.ReadAllBytes(AppPaths.Settings);

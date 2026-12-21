@@ -148,7 +148,12 @@ internal sealed partial class DashboardWindow : Form
     private readonly NetworkSpeedMonitor speedMonitor = new NetworkSpeedMonitor();
     private readonly System.Windows.Forms.Timer liveTimer = new System.Windows.Forms.Timer();
     private readonly Stopwatch refreshClock = Stopwatch.StartNew();
-    private CardPanel hero, gameCard, eventsCard, outageCard;
+    private CardPanel hero, gameCard, eventsCard, outageCard, qualityCard;
+    private QualityStrip qualityStrip;
+    private Label[] qualityValues;
+    private Label qualityHeadline;
+    private DateTime qualityStamp = DateTime.MaxValue;
+    private string qualitySlot = "";
     private OutageHeatmap outageHeatmap;
     private Label[] outageValues;
     private Label outageHeadline;
@@ -286,12 +291,18 @@ internal sealed partial class DashboardWindow : Form
             // This is a readiness gate, never a fade or a timed entrance effect.
             UiPaintBatch.Render(this);
             Opacity = 1; waitingForPresentation = false; firstPresentationComplete = true;
+            if (requestedPage != null)
+            {
+                string page = requestedPage; requestedPage = null;
+                BeginInvoke((MethodInvoker)delegate { if (!IsDisposed) ShowPage(page); });
+            }
             if (startLiveServices && !liveServicesStarted)
             {
                 liveServicesStarted = true;
                 BeginInvoke((MethodInvoker)delegate {
                     if (IsDisposed) return;
                     TryStartMonitor(); liveTimer.Start(); LiveTick(this, EventArgs.Empty);
+                    ListenForOpenRequests();
                 });
             }
         });
@@ -638,7 +649,82 @@ internal sealed partial class DashboardWindow : Form
             recentLines[i] = new TimelineLabel { Text = i == 0 ? "还没有记录。登录、掉线和自动恢复都会显示在这里。" : "", Font = new Font("Microsoft YaHei UI", 10f), ForeColor = SurfaceColor.Muted, BackColor = Color.White, Bounds = R(22, 58 + i * RecentLineHeight, 600, RecentLineHeight), AutoEllipsis = true };
             eventsCard.Controls.Add(recentLines[i]);
         }
+        BuildQualityCard();
         BuildOutageCard();
+    }
+
+    // Gateway latency, portal response and drops over the last 24 hours, sampled by
+    // the background monitor at every check.
+    private void BuildQualityCard()
+    {
+        qualityCard = Card(home);
+        qualityCard.Name = "HomeQualityCard";
+        qualityCard.Controls.Add(new UiIcon { Symbol = UiSymbol.Pulse, Disc = false, Tint = SurfaceColor.Muted, Bounds = R(22, 21, 22, 22) });
+        Label title = Label("近 24 小时网络质量", 12, true, SurfaceColor.Ink, 54, 16, 260, 30);
+        title.Name = "HomeQualityTitle"; qualityCard.Controls.Add(title);
+        Label scope = Label("后台每次检测记录一次 · 只保存在本机", 9, false, SurfaceColor.Faint, 0, 20, 300, 24);
+        scope.Name = "HomeQualityScope"; scope.TextAlign = ContentAlignment.MiddleRight;
+        qualityCard.Controls.Add(scope);
+        string[] captions = { "在线率", "网关延迟（中位数）", "认证页响应（平均）", "网关丢包" };
+        qualityValues = new Label[captions.Length];
+        for (int i = 0; i < captions.Length; i++)
+        {
+            qualityValues[i] = Label("—", 15, true, SurfaceColor.Ink, 24, 58, 200, 34);
+            qualityValues[i].Name = "HomeQualityValue" + i;
+            Label caption = Label(captions[i], 9, false, SurfaceColor.Muted, 24, 94, 200, 22);
+            caption.Name = "HomeQualityCaption" + i;
+            qualityCard.Controls.Add(qualityValues[i]); qualityCard.Controls.Add(caption);
+        }
+        qualityStrip = new QualityStrip { Name = "HomeQualityStrip", Bounds = R(24, 132, 600, QualityStripHeight) };
+        qualityCard.Controls.Add(qualityStrip);
+        string[] legend = { "稳定", "变慢或丢包", "掉线或断网", "没有记录" };
+        string[] levels = { "good", "slow", "bad", "none" };
+        for (int i = 0; i < legend.Length; i++)
+        {
+            qualityCard.Controls.Add(new Panel { Name = "HomeQualitySwatch" + i, BackColor = QualityStrip.Shade(levels[i]), Bounds = R(24 + i * 120, 132 + QualityStripHeight + 13, 10, 10) });
+            Label key = Label(legend[i], 9, false, SurfaceColor.Muted, 40 + i * 120, 132 + QualityStripHeight + 6, 100, 22);
+            key.Name = "HomeQualityKey" + i; qualityCard.Controls.Add(key);
+        }
+        qualityHeadline = Label("正在读取网络质量记录…", 10, false, SurfaceColor.Muted, 24, 132 + QualityStripHeight + 36, 600, 28);
+        qualityHeadline.Name = "HomeQualityHeadline";
+        qualityCard.Controls.Add(qualityHeadline);
+    }
+
+    private const int QualityStripHeight = 60, QualityCardHeight = 132 + QualityStripHeight + 36 + 28 + 18;
+
+    private void RefreshQualityCard(bool force)
+    {
+        if (qualityCard == null || !HomeUiActive) return;
+        DateTime stamp = DateTime.MinValue;
+        try
+        {
+            string today = QualityHistory.FileFor(AppPaths.Quality, DateTime.UtcNow);
+            if (File.Exists(today)) stamp = File.GetLastWriteTimeUtc(today);
+        }
+        catch { }
+        // The window moves every quarter hour even without new samples.
+        DateTime slot = DateTime.Now.AddMinutes(-(DateTime.Now.Minute % QualitySummary.BucketMinutes));
+        if (!force && stamp == qualityStamp && slot.ToString("yyyyMMddHHmm") == qualitySlot) return;
+        qualityStamp = stamp; qualitySlot = slot.ToString("yyyyMMddHHmm");
+        List<QualitySample> samples = QualityHistory.Load(AppPaths.Quality, DateTime.UtcNow.AddHours(-25), DateTime.UtcNow.AddMinutes(1));
+        QualitySummary summary = QualitySummary.From(samples, DateTime.Now);
+        qualityStrip.Summary = summary;
+        qualityValues[0].Text = QualitySummary.Percent(summary.OnlineRate);
+        qualityValues[1].Text = summary.GatewayMedian < 0 ? "—" : summary.GatewayMedian + " ms";
+        qualityValues[2].Text = summary.PortalAverage < 0 ? "—" : summary.PortalAverage + " ms";
+        qualityValues[3].Text = QualitySummary.Percent(summary.LossRate);
+        qualityValues[1].ForeColor = summary.GatewayMedian > QualitySummary.SlowGatewayMs ? SurfaceColor.Amber : SurfaceColor.Ink;
+        qualityValues[3].ForeColor = summary.LossRate >= 0.05 ? SurfaceColor.Amber : SurfaceColor.Ink;
+        if (summary.Samples == 0 && !KeepOnlineEnabled())
+        {
+            qualityHeadline.Text = "打开设置里的「自动保持在线」后，这里会显示网关延迟、认证页响应和掉线时段。";
+            qualityHeadline.ForeColor = SurfaceColor.Muted;
+        }
+        else
+        {
+            qualityHeadline.Text = summary.Headline;
+            qualityHeadline.ForeColor = summary.Samples == 0 ? SurfaceColor.Muted : SurfaceColor.Ink;
+        }
     }
 
     // Drop history written by the background monitor: counts, recovery times and a
@@ -833,7 +919,7 @@ internal sealed partial class DashboardWindow : Form
             ArrangePages();
             PlaceActivePage();
             if (page == HomePage && startLiveServices)
-            { ApplySpeedSample(); ApplyWifi(); RefreshRecentEvents(); RefreshOutageCard(true); RefreshStatus(); }
+            { ApplySpeedSample(); ApplyWifi(); RefreshRecentEvents(); RefreshQualityCard(true); RefreshOutageCard(true); RefreshStatus(); }
         }
         // Lazy construction can take longer than the transition itself. Start
         // after the new page is ready, so its first visit still shows the slide.
@@ -1038,10 +1124,10 @@ internal sealed partial class DashboardWindow : Form
         openTools.Click += delegate { ShowPage(ToolsPage); };
         tools.Controls.Add(openTools);
 
-        CardPanel about = PageCard(686, 196);
+        CardPanel about = PageCard(686, 244);
         Heading(about, UiSymbol.Info, "关于" + AppName);
         about.Controls.Add(Label(AppName + " " + VersionText + " · 学生开发的非官方工具，适用于南华大学校园网。", 10, false, SurfaceColor.Ink, 24, 66, 900, 26));
-        about.Controls.Add(Label("密码用 Windows 自带的加密保存在本机；不上传任何数据；只访问学校认证服务器，不改网卡和 MAC。", 10, false, SurfaceColor.Muted, 24, 94, 900, 26));
+        about.Controls.Add(Label("密码用 Windows 自带的加密保存在本机；不上传任何数据；除检查更新（GitHub）外只访问学校认证服务器，不改 MAC。", 10, false, SurfaceColor.Muted, 24, 94, 900, 26));
         Label dataDir = Label("数据目录：" + AppPaths.Data, 9, false, SurfaceColor.Faint, 24, 120, 900, 24);
         dataDir.Name = "SettingsDataDir"; about.Controls.Add(dataDir);
         FlatAction logs = Button("查看运行日志", Color.White, SurfaceColor.Ink, 24, 140, 150, 40);
@@ -1061,8 +1147,98 @@ internal sealed partial class DashboardWindow : Form
         };
         FlatAction portal = Button("打开认证页", Color.White, SurfaceColor.Ink, 348, 140, 150, 40);
         portal.Name = "SettingsOpenPortal"; portal.Symbol = UiSymbol.External; portal.Click += delegate { OpenPortal(); };
-        about.Controls.Add(logs); about.Controls.Add(checkEnvironment); about.Controls.Add(portal);
-        foreach (FlatAction button in new[] { logs, checkEnvironment, portal }) button.Top = S(146);
+        FlatAction checkUpdate = Button("检查更新", Color.White, SurfaceColor.Ink, 510, 140, 130, 40);
+        checkUpdate.Name = "SettingsCheckUpdate"; checkUpdate.Symbol = UiSymbol.Refresh;
+        checkUpdate.Click += delegate { RunUpdateCheck(true); };
+        about.Controls.Add(logs); about.Controls.Add(checkEnvironment); about.Controls.Add(portal); about.Controls.Add(checkUpdate);
+        foreach (FlatAction button in new[] { logs, checkEnvironment, portal, checkUpdate }) button.Top = S(146);
+        var autoUpdate = new UiCheck { Name = "SettingsAutoUpdate", Text = "每天自动检查一次新版本", Checked = s.updateCheck != false,
+            Location = UiScale.Pt(24, 198), Size = UiScale.Sz(260, 30), Font = new Font("Microsoft YaHei UI", 10), ForeColor = SurfaceColor.Ink, AccessibleName = "每天自动检查一次新版本" };
+        autoUpdate.CheckedChanged += delegate
+        {
+            if (updatingSettings) return;
+            try { SettingsRecord next = AppSettings.Load(); next.updateCheck = autoUpdate.Checked; AppSettings.Save(next); }
+            catch (Exception ex) { ShowNotice("保存失败：" + ex.Message); }
+        };
+        about.Controls.Add(autoUpdate);
+        updateStatus = new UiLink { Name = "SettingsUpdateStatus", Text = updateStatusText, Font = new Font(UiFont.Family, 9.5f),
+            Location = UiScale.Pt(300, 198), Size = UiScale.Sz(500, 30), TextAlign = ContentAlignment.MiddleLeft, ForeColor = updateStatusColor };
+        updateStatus.Click += delegate
+        {
+            UpdateCheckRecord record = UpdateChecker.LoadRecord();
+            if (UpdateChecker.HasNewer(record, UpdateChecker.Current)) OpenUrl(record.url ?? UpdateChecker.ReleasesPage);
+        };
+        about.Controls.Add(updateStatus);
+        if (updateStatusText.Length == 0) ShowUpdateRecord(UpdateChecker.LoadRecord(), false);
+    }
+
+    // ---- Update check: reads GitHub's latest release, never downloads anything. ----
+    private bool updateChecking, autoUpdateChecked;
+    private Label updateStatus;
+    private string updateStatusText = "";
+    private Color updateStatusColor = SurfaceColor.Muted;
+
+    private void AutoCheckUpdates()
+    {
+        autoUpdateChecked = true;
+        try { if (AppSettings.Load().updateCheck == false) return; }
+        catch { return; }
+        UpdateCheckRecord record = UpdateChecker.LoadRecord();
+        if (UpdateChecker.Due(record, DateTime.UtcNow)) RunUpdateCheck(false);
+        else ShowUpdateRecord(record, false);
+    }
+
+    private void RunUpdateCheck(bool manual)
+    {
+        if (updateChecking) return;
+        updateChecking = true;
+        SetUpdateStatus("正在检查更新…", SurfaceColor.Muted);
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            UpdateCheckRecord record = null;
+            string error = null;
+            try { record = UpdateChecker.Check(UpdateChecker.LoadRecord(), DateTime.UtcNow, 10000); }
+            catch (Exception ex) { error = ex.Message; }
+            Ui(delegate
+            {
+                updateChecking = false;
+                if (record != null) { ShowUpdateRecord(record, manual); return; }
+                AppLog.Write("检查更新失败：" + error);
+                SetUpdateStatus("检查更新失败，稍后会再试", SurfaceColor.Muted);
+                if (manual) ShowNotice("检查更新失败：" + error);
+            });
+        });
+    }
+
+    // Each new version is announced once; the settings line keeps showing it.
+    private void ShowUpdateRecord(UpdateCheckRecord record, bool manual)
+    {
+        if (!UpdateChecker.HasNewer(record, UpdateChecker.Current))
+        {
+            SetUpdateStatus(record.checkedUtc > 0 ? "已是最新版本" : "", SurfaceColor.Muted);
+            if (manual) ShowNotice("已是最新版本（" + VersionText + "）");
+            return;
+        }
+        SetUpdateStatus("发现新版本 " + record.latestTag + "，点此打开下载页  ›", SurfaceColor.Blue);
+        if (manual || record.announcedTag != record.latestTag)
+        {
+            ShowNotice("发现新版本 " + record.latestTag + "，可在「设置 › 关于」打开下载页");
+            record.announcedTag = record.latestTag;
+            UpdateChecker.SaveRecord(record);
+        }
+    }
+
+    private void SetUpdateStatus(string text, Color color)
+    {
+        updateStatusText = text; updateStatusColor = color;
+        if (updateStatus == null || updateStatus.IsDisposed) return;
+        updateStatus.Text = text; updateStatus.ForeColor = color;
+    }
+
+    private void OpenUrl(string url)
+    {
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+        catch (Exception ex) { ShowNotice("无法打开浏览器：" + ex.Message); }
     }
 
     private bool SaveAccountPage(AntdUI.Input account, AntdUI.Input password)
@@ -1204,6 +1380,10 @@ internal sealed partial class DashboardWindow : Form
         if (trayIcon != null) return;
         var menu = new ContextMenuStrip();
         menu.Items.Add("打开" + AppName, null, delegate { ShowFromTray(); });
+        menu.Items.Add("立即检测", null, delegate { ShowFromTray(); ShowPage(HomePage); RunDetection(); });
+        menu.Items.Add("网络体检", null, delegate { ShowFromTray(); ShowPage(CheckupPage); });
+        menu.Items.Add("查看运行日志", null, delegate { OpenLog(); });
+        menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("退出", null, delegate
         {
             exitingFromTray = true;
@@ -1218,6 +1398,42 @@ internal sealed partial class DashboardWindow : Form
     private void ShowFromTray()
     {
         WindowBehavior.RestoreAndActivate(this);
+    }
+
+    // ---- Opening at a page: "--page", the tray menus, a second launch. ----
+    private string requestedPage;
+    private EventWaitHandle openRequestSignal;
+    private RegisteredWaitHandle openRequestWait;
+
+    internal void RequestPage(string page)
+    {
+        if (page == null) return;
+        if (firstPresentationComplete && IsHandleCreated) ShowPage(page);
+        else requestedPage = page;
+    }
+
+    private void ListenForOpenRequests()
+    {
+        try
+        {
+            openRequestSignal = WindowSignal.Create();
+            openRequestWait = ThreadPool.RegisterWaitForSingleObject(openRequestSignal, delegate
+            {
+                Ui(delegate
+                {
+                    if (IsDisposed) return;
+                    string page = WindowSignal.TakeRequest();
+                    ShowFromTray();
+                    if (page != null) ShowPage(page);
+                });
+            }, null, -1, false);
+            FormClosed += delegate
+            {
+                if (openRequestWait != null) openRequestWait.Unregister(null);
+                if (openRequestSignal != null) openRequestSignal.Dispose();
+            };
+        }
+        catch (Exception ex) { AppLog.Write("无法监听窗口打开请求：" + ex.Message); }
     }
 
     private void DashboardFormClosing(object sender, FormClosingEventArgs e)
@@ -1257,7 +1473,9 @@ internal sealed partial class DashboardWindow : Form
             if (currentPage == CheckupPage && pageCache.TryGetValue(currentPage, out checkup)) RefreshDiagnosisNetwork(checkup.Panel);
         }
         if (elapsed - lastWifiMs >= 2000) { lastWifiMs = elapsed; RefreshWifi(); }
-        if (elapsed - lastLogMs >= 10000) { lastLogMs = elapsed; RefreshRecentEvents(); RefreshOutageCard(false); }
+        if (elapsed - lastLogMs >= 10000) { lastLogMs = elapsed; RefreshRecentEvents(); RefreshQualityCard(false); RefreshOutageCard(false); }
+        // Well after start-up, so the first screen never waits on the network.
+        if (!autoUpdateChecked && elapsed >= 15000) AutoCheckUpdates();
         if (currentLinkState == LinkState.Ready && elapsed - lastPingMs >= 30000)
         {
             lastPingMs = elapsed;
@@ -1587,7 +1805,79 @@ internal sealed partial class DashboardWindow : Form
                     Summary = "体检没有完成", Latency = "延迟  未测得", Loss = "未响应  无法判断", Advice = "体检没有完成：" + ex.Message + "；不会因此重新登录。" };
             }
             AppLog.Write("网络体检完成");
-            Ui(delegate { diagnosing = false; lastDiagnosis = result; RenderDiagnosisState(); });
+            LinkSnapshot link = null;
+            try { link = PortalProbe.Link(); } catch { }
+            NetworkFix fix = NetworkFixes.Choose(result, link != null && link.Wireless, NetworkFixes.SystemProxyEnabled());
+            Ui(delegate
+            {
+                diagnosing = false; lastDiagnosis = result;
+                currentFix = fix; fixAdapter = link == null ? null : link.AdapterName;
+                arrangedPage = null; ArrangePages();
+                RenderDiagnosisState();
+            });
+        });
+    }
+
+    // Saves a Markdown report for the network centre; nothing is sent anywhere.
+    private void ExportRepairReport()
+    {
+        string path;
+        using (var dialog = new SaveFileDialog { Title = "保存报修报告", Filter = "Markdown 文档 (*.md)|*.md|文本文件 (*.txt)|*.txt",
+            FileName = "稳连报修报告-" + DateTime.Now.ToString("yyyyMMdd-HHmm") + ".md",
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), OverwritePrompt = true })
+        {
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            path = dialog.FileName;
+        }
+        DiagnosisSnapshot diagnosis = lastDiagnosis;
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            string error = null;
+            try
+            {
+                LinkSnapshot link = null; WifiStatus wifi = null;
+                try { link = PortalProbe.Link(); if (link != null && link.Wireless) wifi = WifiInfo.Current(); } catch { }
+                QualitySummary quality = QualitySummary.From(QualityHistory.Load(AppPaths.Quality, DateTime.UtcNow.AddHours(-25), DateTime.UtcNow.AddMinutes(1)), DateTime.Now);
+                string report = RepairReport.Build(DateTime.Now, VersionText, link, wifi, diagnosis, quality, OutageHistory.Load(AppPaths.OutageHistory));
+                File.WriteAllText(path, report, new UTF8Encoding(true));
+                AppLog.Write("已导出报修报告");
+            }
+            catch (Exception ex) { error = ex.Message; }
+            Ui(delegate
+            {
+                if (error != null) { ShowNotice("报告保存失败：" + error); return; }
+                ShowNotice("报修报告已保存，不含账号、密码和 MAC 地址");
+                try { Process.Start("explorer.exe", "/select,\"" + path + "\"").Dispose(); } catch { }
+            });
+        });
+    }
+
+    private void RunFix(NetworkFix fix)
+    {
+        if (fix == null || fixing) return;
+        switch (fix.Kind)
+        {
+            case NetworkFixes.WifiSettings: OpenUrl(fix.Title.Contains("Wi-Fi") ? "ms-settings:network-wifi" : "ms-settings:network-ethernet"); return;
+            case NetworkFixes.ProxySettings: OpenUrl("ms-settings:network-proxy"); return;
+            case NetworkFixes.Login: RunLogin(true, diagnosisFix); return;
+            case NetworkFixes.Monitor: OpenGameMode(true); return;
+        }
+        if (fix.Kind != NetworkFixes.RenewIp) return;
+        if (!NetworkFixes.ValidAdapterName(fixAdapter)) { ShowNotice("网卡名称无法识别，请在 Windows 网络设置里断开后重新连接"); return; }
+        fixing = true; diagnosisFix.Busy = true; diagnosisFix.Enabled = false;
+        string adapter = fixAdapter;
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            string message;
+            int code = NetworkFixes.RunElevated(NetworkFixes.RenewIp, adapter, 120000, out message);
+            Ui(delegate
+            {
+                fixing = false;
+                if (!diagnosisFix.IsDisposed) { diagnosisFix.Busy = false; diagnosisFix.Enabled = true; }
+                if (code == 0) { ShowNotice("已重新获取 IP 地址，正在重新体检"); StartDetailedDiagnosis(diagnosisRun); }
+                else if (code == NetworkFixes.Cancelled) ShowNotice(message);
+                else ShowNotice("重新获取 IP 地址没有成功" + (message.Length > 0 ? "：" + message : "，详情见运行日志"));
+            });
         });
     }
 
@@ -1608,7 +1898,10 @@ internal sealed partial class DashboardWindow : Form
         }
         if (lastDiagnosis == null) return;
         diagnosisSummary.Text = lastDiagnosis.Summary;
-        diagnosisLatency.Text = lastDiagnosis.Latency; diagnosisLoss.Text = lastDiagnosis.Loss; diagnosisAdvice.Text = lastDiagnosis.Advice;
+        diagnosisLatency.Text = lastDiagnosis.Latency; diagnosisLoss.Text = lastDiagnosis.Loss;
+        diagnosisAdvice.Text = currentFix != null ? currentFix.Explanation : lastDiagnosis.Advice;
+        if (diagnosisFix != null && currentFix != null)
+            diagnosisFix.Text = "一键修复：" + currentFix.Title + (currentFix.NeedsAdmin ? "（需管理员确认）" : "");
         for (int i = 0; i < diagnosisStates.Length; i++)
         {
             string state = lastDiagnosis.States[i];

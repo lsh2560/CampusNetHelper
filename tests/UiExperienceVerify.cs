@@ -40,7 +40,7 @@ internal static class UiExperienceVerify
     {
         SetProcessDPIAware(); Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
         string data = Path.Combine(output, "isolated-data"); Directory.CreateDirectory(data);
-        foreach (string name in new[] { "Data", "Secret", "Settings", "Log", "Startup", "RecoveryState", "MonitorStatus" })
+        foreach (string name in new[] { "Data", "Secret", "Settings", "Log", "Startup", "RecoveryState", "MonitorStatus", "OutageHistory" })
             typeof(AppPaths).GetField(name).SetValue(null, name == "Data" ? data : Path.Combine(data, name + ".json"));
         AppSettings.Save(new SettingsRecord { priorityMode = "Off", autoLogin = false, quickRecheck = true, carrier = "auto", checkIntervalSeconds = 45 });
         byte[] initial = File.ReadAllBytes(AppPaths.Settings);

@@ -66,7 +66,7 @@ internal static class RestoreSurfaceVerify
     private static void Run(string[] args, string output)
     {
         string data = Path.Combine(output, "isolated-data"); Directory.CreateDirectory(data);
-        foreach (string name in new[] { "Data", "Secret", "Settings", "Log", "Startup", "RecoveryState", "MonitorStatus" })
+        foreach (string name in new[] { "Data", "Secret", "Settings", "Log", "Startup", "RecoveryState", "MonitorStatus", "OutageHistory" })
             typeof(AppPaths).GetField(name).SetValue(null, name == "Data" ? data : Path.Combine(data, name + ".json"));
         AppSettings.Save(new SettingsRecord { priorityMode = "Off", autoLogin = false, minimizeToTray = false, carrier = "auto", checkIntervalSeconds = 45 });
         byte[] original = File.ReadAllBytes(AppPaths.Settings);

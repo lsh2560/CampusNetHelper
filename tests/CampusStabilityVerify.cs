@@ -162,7 +162,7 @@ internal static class CampusStabilityVerify
     private static void Ui(string output)
     {
         string data = Path.Combine(output, "isolated-data"); Directory.CreateDirectory(data);
-        foreach (string field in new[] { "Data", "Secret", "Log", "Settings", "RecoveryState", "MonitorStatus", "Startup" }) typeof(AppPaths).GetField(field).SetValue(null, field == "Data" ? data : Path.Combine(data, field + ".json"));
+        foreach (string field in new[] { "Data", "Secret", "Log", "Settings", "RecoveryState", "MonitorStatus", "OutageHistory", "Startup" }) typeof(AppPaths).GetField(field).SetValue(null, field == "Data" ? data : Path.Combine(data, field + ".json"));
         AppSettings.Save(new SettingsRecord { priorityMode = "Off", autoLogin = false }); byte[] settings = File.ReadAllBytes(AppPaths.Settings);
         Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
         var probe = new Probe(); bool busy = true;

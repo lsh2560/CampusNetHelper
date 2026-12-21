@@ -16,6 +16,8 @@ internal sealed class SettingsRecord
     public string carrier { get; set; }
     public bool minimizeToTray { get; set; }
     public bool reduceAnimations { get; set; }
+    // null (older settings files) means on: one GitHub request a day, nothing uploaded.
+    public bool? updateCheck { get; set; }
 }
 
 internal static class AppSettings

@@ -10,21 +10,23 @@ internal static class AppPaths
 {
     public static readonly string Root = AppDomain.CurrentDomain.BaseDirectory;
     // Data and startup names are kept from earlier versions so upgrades keep accounts and settings.
-    public static readonly string Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CampusEthernetAutoLogin");
-    public static readonly string Secret = Path.Combine(Data, "credential.json");
-    public static readonly string Log = Path.Combine(Data, "run.log");
-    public static readonly string Settings = Path.Combine(Data, "settings.json");
+    // Not readonly: tests redirect them by reflection, and the JIT may fold readonly statics into constants.
+    public static string Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CampusEthernetAutoLogin");
+    public static string Secret = Path.Combine(Data, "credential.json");
+    public static string Log = Path.Combine(Data, "run.log");
+    public static string Settings = Path.Combine(Data, "settings.json");
     // Recovery counter of v0.9 and earlier. No longer written: the monitor now shares
     // the login limit in auth-state.json. Kept so isolated tests can still redirect it.
-    public static readonly string RecoveryState = Path.Combine(Data, "recovery-state.json");
-    public static readonly string MonitorStatus = Path.Combine(Data, "monitor-status.json");
-    public static readonly string OutageHistory = Path.Combine(Data, "outage-history.json");
-    public static readonly string Startup = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "CampusEthernetAutoLogin.vbs");
+    public static string RecoveryState = Path.Combine(Data, "recovery-state.json");
+    public static string MonitorStatus = Path.Combine(Data, "monitor-status.json");
+    public static string OutageHistory = Path.Combine(Data, "outage-history.json");
+    public static string Startup = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "CampusEthernetAutoLogin.vbs");
     public static readonly string Executable = Path.Combine(Root, "CampusNetHelper.exe");
     public static readonly string IconFile = Path.Combine(Root, "CampusNetHelper.ico");
     public static readonly string IconPreview = Path.Combine(Root, "CampusNetHelper-icon-preview.png");
     // Follows Data, so tests that redirect Data also isolate the login limit.
     public static string AuthState { get { return Path.Combine(Data, "auth-state.json"); } }
+    public static string Quality { get { return Path.Combine(Data, "quality"); } }
 }
 
 internal sealed class SavedCredential
@@ -101,8 +103,34 @@ internal static class Program
             ConnectionMonitor.Run(args.Length > 1 && args[1] == "--startup");
             return;
         }
-        Application.EnableVisualStyles();
-        Application.SetCompatibleTextRenderingDefault(false);
-        Application.Run(new DashboardWindow());
+        // Started elevated by the checkup page's one-click repair, for that single action.
+        if (args.Length >= 1 && args[0] == "--fix")
+        {
+            Environment.ExitCode = NetworkFixes.RunLocal(args);
+            return;
+        }
+        if (CommandLine.Handles(args))
+        {
+            Environment.ExitCode = CommandLine.Run(args);
+            return;
+        }
+        string page = CommandLine.PageArgument(args);
+        using (var windowLock = new System.Threading.Mutex(false, RuntimeNames.Name("Window")))
+        {
+            bool first;
+            try { first = windowLock.WaitOne(0); }
+            catch (System.Threading.AbandonedMutexException) { first = true; }
+            // The window is already open: bring it forward (at the requested page).
+            if (!first && WindowSignal.Request(page)) return;
+            try
+            {
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                var window = new DashboardWindow();
+                window.RequestPage(page);
+                Application.Run(window);
+            }
+            finally { if (first) windowLock.ReleaseMutex(); }
+        }
     }
 }

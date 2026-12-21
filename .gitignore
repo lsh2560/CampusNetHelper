@@ -1,0 +1,14 @@
+# Build and test output
+/build/
+/preview-build/
+/tests/output/
+/tests/ui-build/
+/tests/portal-output/
+/tests/runner-output/
+
+# Build-App.ps1 without -OutputDirectory writes next to the sources
+/CampusNetHelper.exe
+/IconMaker.exe
+/AntdUI.dll
+/LICENSE.AntdUI.txt
+/tests/style-preview/isolated-data/quality/
