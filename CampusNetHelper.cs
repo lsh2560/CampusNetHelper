@@ -18,6 +18,7 @@ internal static class AppPaths
     // the login limit in auth-state.json. Kept so isolated tests can still redirect it.
     public static readonly string RecoveryState = Path.Combine(Data, "recovery-state.json");
     public static readonly string MonitorStatus = Path.Combine(Data, "monitor-status.json");
+    public static readonly string OutageHistory = Path.Combine(Data, "outage-history.json");
     public static readonly string Startup = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "CampusEthernetAutoLogin.vbs");
     public static readonly string Executable = Path.Combine(Root, "CampusNetHelper.exe");
     public static readonly string IconFile = Path.Combine(Root, "CampusNetHelper.ico");

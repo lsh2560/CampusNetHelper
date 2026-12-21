@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -109,8 +110,66 @@ internal static class UserActivity
     }
 }
 
+internal sealed class MonitorNotice
+{
+    public string Title;
+    public string Text;
+    public bool Warning;
+}
+
+// Turns recovery results into tray notifications. A drop that recovers at once is
+// one message; a longer outage is one warning and one "back online".
+internal sealed class OutageNotices
+{
+    private bool trouble;
+    private bool needsPersonTold;
+    private int failedAttempts;
+
+    // seenOnline is false while the first sign-in after Windows start is still pending;
+    // that sign-in succeeding is not news.
+    public MonitorNotice Recovery(int exitCode, bool seenOnline)
+    {
+        if (exitCode == CampusLogin.Success)
+        {
+            MonitorNotice back = Online();
+            if (back != null || !seenOnline) return back;
+            return Info("校园网已自动恢复", "刚才认证掉线了，已经自动重新认证。");
+        }
+        if (exitCode == CampusLogin.Busy) return null;
+        if (exitCode == CampusLogin.NeedsPerson)
+        {
+            if (needsPersonTold) return null;
+            needsPersonTold = trouble = true;
+            return Warn("自动登录已暂停，需要你处理",
+                "请到学校认证页查看提示，处理后在稳连里重新填写密码并保存。在此之前不会再提交账号。");
+        }
+        bool limited = exitCode == CampusLogin.RateLimited;
+        // One failed attempt often succeeds on the retry a few seconds later.
+        if (!limited && ++failedAttempts < 2) return null;
+        if (trouble) return null;
+        trouble = true;
+        return Warn(seenOnline ? "校园网掉线，暂未恢复" : "校园网还没有登录上",
+            limited ? "10 分钟内已尝试 3 次，先暂停，稍后自动再试。" : "自动认证没有成功，会继续重试。");
+    }
+
+    public MonitorNotice Online()
+    {
+        bool recovered = trouble;
+        trouble = needsPersonTold = false;
+        failedAttempts = 0;
+        return recovered ? Info("校园网已恢复在线", "认证状态恢复正常。") : null;
+    }
+
+    private static MonitorNotice Info(string title, string text) { return new MonitorNotice { Title = title, Text = text }; }
+    private static MonitorNotice Warn(string title, string text) { return new MonitorNotice { Title = title, Text = text, Warning = true }; }
+}
+
 internal sealed class ConnectionMonitor
 {
+    private readonly OutageNotices notices = new OutageNotices();
+    private OutageHistory history;
+    private readonly ConcurrentQueue<MonitorNotice> pendingNotices = new ConcurrentQueue<MonitorNotice>();
+    private readonly EventWaitHandle windowClosedSignal = new EventWaitHandle(false, EventResetMode.AutoReset, RuntimeNames.Name("WindowClosed"));
     private readonly AutoResetEvent wake = new AutoResetEvent(false);
     private readonly EventWaitHandle manualWake = new EventWaitHandle(false, EventResetMode.AutoReset, RuntimeNames.Name("Wake"));
     private readonly EventWaitHandle stopSignal = new EventWaitHandle(false, EventResetMode.AutoReset, RuntimeNames.Name("Stop"));
@@ -141,15 +200,45 @@ internal sealed class ConnectionMonitor
         catch { /* The monitor may be disabled or stopping. */ }
     }
 
-    // Closing the main window exits the whole program, including this monitor.
-    public static void RequestStop()
+    // Closing the window leaves recovery running while "keep online" is on. The
+    // monitor stops with it only when that is off, or when the user chose "退出".
+    internal static bool StopsWithWindow(bool exitRequested, SettingsRecord settings)
+    {
+        return exitRequested || (settings != null && AppSettings.ParseMode(settings.priorityMode) == PriorityMode.Off);
+    }
+
+    public static void OnWindowClosed(bool exitRequested)
+    {
+        SettingsRecord settings = null;
+        try { settings = AppSettings.Load(); }
+        catch (Exception ex) { AppLog.Write("设置无法读取，后台监控保持运行：" + ex.Message); }
+        Signal(StopsWithWindow(exitRequested, settings) ? "Stop" : "WindowClosed");
+    }
+
+    private static void Signal(string name)
     {
         try
         {
-            using (EventWaitHandle signal = EventWaitHandle.OpenExisting(RuntimeNames.Name("Stop")))
+            using (EventWaitHandle signal = EventWaitHandle.OpenExisting(RuntimeNames.Name(name)))
                 signal.Set();
         }
         catch { /* No monitor is running. */ }
+    }
+
+    // Shown once ever, so closing the window for the first time is not a surprise.
+    internal static MonitorNotice FirstCloseNotice()
+    {
+        string marker = Path.Combine(AppPaths.Data, "close-hint-shown");
+        if (File.Exists(marker)) return null;
+        try { Directory.CreateDirectory(AppPaths.Data); File.WriteAllText(marker, ""); }
+        catch (Exception ex) { AppLog.Write("提示记录无法保存：" + ex.Message); }
+        return new MonitorNotice { Title = "稳连仍在后台运行",
+            Text = "掉线会自动重新认证。要退出，请右键右下角托盘图标，选“退出自动保持在线”。" };
+    }
+
+    private void Notify(MonitorNotice notice)
+    {
+        if (notice != null) pendingNotices.Enqueue(notice);
     }
 
     // Started at Windows sign-in, the monitor runs with no window; keep it visible
@@ -168,6 +257,7 @@ internal sealed class ConnectionMonitor
         try { if (File.Exists(AppPaths.IconFile)) icon = new Icon(AppPaths.IconFile); } catch { }
         var tray = new NotifyIcon { Text = "稳连 · 自动保持在线运行中", Icon = icon, ContextMenuStrip = menu, Visible = true };
         tray.DoubleClick += delegate { OpenWindow(); };
+        tray.BalloonTipClicked += delegate { OpenWindow(); };
         return tray;
     }
 
@@ -205,6 +295,14 @@ internal sealed class ConnectionMonitor
                     bool workerStarted = false;
                     timer.Tick += delegate
                     {
+                        // Balloons belong to the UI thread that owns the tray icon.
+                        if (tray != null)
+                        {
+                            if (monitor.windowClosedSignal.WaitOne(0)) monitor.Notify(FirstCloseNotice());
+                            MonitorNotice notice;
+                            if (monitor.pendingNotices.TryDequeue(out notice))
+                                tray.ShowBalloonTip(10000, notice.Title, notice.Text, notice.Warning ? ToolTipIcon.Warning : ToolTipIcon.Info);
+                        }
                         if (!started)
                         {
                             started = true;
@@ -243,6 +341,7 @@ internal sealed class ConnectionMonitor
                     if (workerStarted) worker.Join();
                 }
                 monitor.stopSignal.Dispose();
+                monitor.windowClosedSignal.Dispose();
             }
             finally { singleton.ReleaseMutex(); }
         }
@@ -322,6 +421,7 @@ internal sealed class ConnectionMonitor
     private void Loop()
     {
         bool initialStartupCheck = true;
+        history = new OutageHistory(AppPaths.OutageHistory);
         AppLog.Write("本机优先后台监控已启动");
         MonitorStatusStore.Publish("checking", "后台监控已启动", 0);
         try
@@ -369,6 +469,7 @@ internal sealed class ConnectionMonitor
         }
         finally
         {
+            history.Abandon();
             AppLog.Write("本机优先后台监控已停止");
             MonitorStatusStore.Publish("stopped", "后台监控已停止", 0);
         }
@@ -379,6 +480,7 @@ internal sealed class ConnectionMonitor
         int versionAtCheckStart = eventVersion;
         if (suspended)
         {
+            history.Abandon();
             awaitingConfirmation = false;
             nextCheck = DateTime.UtcNow.AddSeconds(15);
             return;
@@ -428,6 +530,8 @@ internal sealed class ConnectionMonitor
             if (lastCondition != "online") AppLog.Write("校园网认证在线");
             lastCondition = "online";
             seenOnline = true;
+            history.End(DateTime.UtcNow);
+            Notify(notices.Online());
             if (onlineSinceUtc == 0) onlineSinceUtc = DateTime.UtcNow.Ticks;
             MonitorStatusStore.Publish("online", "校园网认证在线", onlineSinceUtc);
             awaitingConfirmation = false;
@@ -458,6 +562,8 @@ internal sealed class ConnectionMonitor
         awaitingConfirmation = false;
         AppLog.Write("二次确认：认证会话失效，可能由其他设备上线或服务器注销导致");
         MonitorStatusStore.Publish("auth-required", "认证会话失效", 0);
+        // The first sign-in after Windows starts is not a drop.
+        if (seenOnline) history.Begin(DateTime.UtcNow);
         if (eventVersion != versionAtCheckStart)
         {
             LogCondition("network-changed", "检测期间网络状态发生变化，重新确认后再恢复");
@@ -485,6 +591,7 @@ internal sealed class ConnectionMonitor
         if (!File.Exists(AppPaths.Secret))
         {
             LogCondition("missing-files", "缺少加密账号，暂停主动恢复");
+            Notify(notices.Recovery(CampusLogin.NeedsPerson, seenOnline));
             nextCheck = DateTime.UtcNow.AddSeconds(60);
             return;
         }
@@ -502,9 +609,11 @@ internal sealed class ConnectionMonitor
             EnterRateLimit();
             return;
         }
+        Notify(notices.Recovery(exitCode, seenOnline));
         if (exitCode == 0)
         {
             AppLog.Write("自动恢复成功，稍后复查认证状态");
+            history.MarkAutoRecovery();
             failures = 0;
             cooldownUntil = DateTime.MinValue;
             nextCheck = DateTime.UtcNow.AddSeconds(5);
@@ -525,6 +634,7 @@ internal sealed class ConnectionMonitor
     {
         LogCondition("limited", "10 分钟内已主动恢复 3 次，进入频率保护");
         MonitorStatusStore.Publish("limited", "恢复频率已达上限", 0);
+        Notify(notices.Recovery(CampusLogin.RateLimited, seenOnline));
         cooldownUntil = DateTime.UtcNow.AddSeconds(60);
         nextCheck = cooldownUntil;
     }

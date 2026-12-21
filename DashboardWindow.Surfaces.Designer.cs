@@ -33,8 +33,28 @@ internal sealed partial class DashboardWindow
         eventsCard.SetBounds(x, gameCard.Bottom + gap, width, S(58 + recentLines.Length * RecentLineHeight + 18));
         eventsCard.Controls.OfType<Label>().First(l => l.Name == "HomeAllLogs").SetBounds(width - S(160), S(18), S(138), S(28));
         foreach (Label line in recentLines) line.Width = width - S(44);
-        home.AutoScrollMinSize = new Size(0, eventsCard.Bottom + S(20));
-        foreach (CardPanel card in new[] { hero, gameCard, eventsCard }) FitCardContents(card);
+        ArrangeOutageCard(x, eventsCard.Bottom + gap, width);
+        home.AutoScrollMinSize = new Size(0, outageCard.Bottom + S(20));
+        foreach (CardPanel card in new[] { hero, gameCard, eventsCard, outageCard }) FitCardContents(card);
+    }
+
+    private void ArrangeOutageCard(int x, int y, int width)
+    {
+        outageCard.SetBounds(x, y, width, S(OutageCardHeight));
+        Label scope = outageCard.Controls.OfType<Label>().First(l => l.Name == "HomeOutageScope");
+        scope.SetBounds(width - S(24 + 220), S(20), S(220), scope.Height);
+        int inner = width - S(48);
+        // Four figures side by side; on a narrow card they still share the row.
+        int column = inner / outageValues.Length;
+        for (int i = 0; i < outageValues.Length; i++)
+        {
+            int left = S(24) + i * column;
+            outageValues[i].SetBounds(left, S(58), column - S(12), outageValues[i].Height);
+            Label caption = outageCard.Controls.OfType<Label>().First(l => l.Name == "HomeOutageCaption" + i);
+            caption.SetBounds(left, S(94), column - S(12), caption.Height);
+        }
+        outageHeatmap.SetBounds(S(24), S(132), inner, S(OutageHeatmapHeight));
+        outageHeadline.SetBounds(S(24), S(132 + OutageHeatmapHeight + 12), inner, S(44));
     }
 
     // The re-authenticate action only appears when it is useful, so the status

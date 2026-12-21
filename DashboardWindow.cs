@@ -148,7 +148,11 @@ internal sealed partial class DashboardWindow : Form
     private readonly NetworkSpeedMonitor speedMonitor = new NetworkSpeedMonitor();
     private readonly System.Windows.Forms.Timer liveTimer = new System.Windows.Forms.Timer();
     private readonly Stopwatch refreshClock = Stopwatch.StartNew();
-    private CardPanel hero, gameCard, eventsCard;
+    private CardPanel hero, gameCard, eventsCard, outageCard;
+    private OutageHeatmap outageHeatmap;
+    private Label[] outageValues;
+    private Label outageHeadline;
+    private DateTime outageStamp = DateTime.MaxValue, outageDay;
     private Label statusIcon, statusTitle, statusDetail;
     private Label pingText, heroDown, wifiValue, wifiCaption;
     private Label pageTitle, pageBody;
@@ -240,7 +244,7 @@ internal sealed partial class DashboardWindow : Form
         };
         UpdateTrayIcon();
         FormClosing += DashboardFormClosing;
-        FormClosed += delegate { if (startLiveServices) ConnectionMonitor.RequestStop(); liveTimer.Stop(); if (trayIcon != null) trayIcon.Dispose(); if (stabilityView != null) stabilityView.Stop(); foreach (Image image in navigationImages) image.Dispose(); };
+        FormClosed += delegate { if (startLiveServices) ConnectionMonitor.OnWindowClosed(exitingFromTray); liveTimer.Stop(); if (trayIcon != null) trayIcon.Dispose(); if (stabilityView != null) stabilityView.Stop(); foreach (Image image in navigationImages) image.Dispose(); };
         liveTimer.Interval = 1000;
         liveTimer.Tick += LiveTick;
         UpdateSidebarMode();
@@ -634,6 +638,73 @@ internal sealed partial class DashboardWindow : Form
             recentLines[i] = new TimelineLabel { Text = i == 0 ? "还没有记录。登录、掉线和自动恢复都会显示在这里。" : "", Font = new Font("Microsoft YaHei UI", 10f), ForeColor = SurfaceColor.Muted, BackColor = Color.White, Bounds = R(22, 58 + i * RecentLineHeight, 600, RecentLineHeight), AutoEllipsis = true };
             eventsCard.Controls.Add(recentLines[i]);
         }
+        BuildOutageCard();
+    }
+
+    // Drop history written by the background monitor: counts, recovery times and a
+    // weekday x hour heatmap, so a recurring outage time stands out.
+    private void BuildOutageCard()
+    {
+        outageCard = Card(home);
+        outageCard.Name = "HomeOutageCard";
+        outageCard.Controls.Add(new UiIcon { Symbol = UiSymbol.Chart, Disc = false, Tint = SurfaceColor.Muted, Bounds = R(22, 21, 22, 22) });
+        Label title = Label("掉线规律", 12, true, SurfaceColor.Ink, 54, 16, 200, 30);
+        title.Name = "HomeOutageTitle"; outageCard.Controls.Add(title);
+        Label scope = Label("近 4 周 · 只保存在本机", 9, false, SurfaceColor.Faint, 0, 20, 220, 24);
+        scope.Name = "HomeOutageScope"; scope.TextAlign = ContentAlignment.MiddleRight;
+        outageCard.Controls.Add(scope);
+        string[] captions = { "今天掉线", "近 7 天掉线", "平均恢复用时", "最长一次" };
+        outageValues = new Label[captions.Length];
+        for (int i = 0; i < captions.Length; i++)
+        {
+            outageValues[i] = Label("—", 15, true, SurfaceColor.Ink, 24, 58, 200, 34);
+            outageValues[i].Name = "HomeOutageValue" + i;
+            Label caption = Label(captions[i], 9, false, SurfaceColor.Muted, 24, 94, 200, 22);
+            caption.Name = "HomeOutageCaption" + i;
+            outageCard.Controls.Add(outageValues[i]); outageCard.Controls.Add(caption);
+        }
+        outageHeatmap = new OutageHeatmap { Name = "HomeOutageHeatmap", Bounds = R(24, 132, 600, OutageHeatmapHeight) };
+        outageCard.Controls.Add(outageHeatmap);
+        outageHeadline = Label("正在读取掉线记录…", 10, false, SurfaceColor.Muted, 24, 132 + OutageHeatmapHeight + 12, 600, 44);
+        outageHeadline.Name = "HomeOutageHeadline"; outageHeadline.AutoEllipsis = true;
+        outageCard.Controls.Add(outageHeadline);
+    }
+
+    private const int OutageHeatmapHeight = 176, OutageCardHeight = 132 + OutageHeatmapHeight + 12 + 44 + 16;
+
+    private void RefreshOutageCard(bool force)
+    {
+        if (outageCard == null || !HomeUiActive) return;
+        DateTime stamp = DateTime.MinValue;
+        try { if (File.Exists(AppPaths.OutageHistory)) stamp = File.GetLastWriteTimeUtc(AppPaths.OutageHistory); } catch { }
+        // "Today" moves at midnight even when the file does not change.
+        if (!force && stamp == outageStamp && DateTime.Now.Date == outageDay) return;
+        outageStamp = stamp; outageDay = DateTime.Now.Date;
+        List<OutageRecord> records = OutageHistory.Load(AppPaths.OutageHistory);
+        OutageSummary summary = OutageSummary.From(records, DateTime.Now);
+        outageHeatmap.Summary = summary;
+        bool recording = records.Count > 0 || KeepOnlineEnabled();
+        outageValues[0].Text = recording ? summary.Today + " 次" : "—";
+        outageValues[1].Text = recording ? summary.Week + " 次" : "—";
+        outageValues[2].Text = OutageSummary.Duration(summary.AverageSeconds);
+        outageValues[3].Text = OutageSummary.Duration(summary.LongestSeconds);
+        outageValues[0].ForeColor = summary.Today > 0 ? SurfaceColor.Amber : SurfaceColor.Ink;
+        if (!recording)
+        {
+            outageHeadline.Text = "打开设置里的「自动保持在线」后，稳连会在后台记下每次认证掉线，这里会显示掉线集中在什么时段。";
+            outageHeadline.ForeColor = SurfaceColor.Muted;
+        }
+        else
+        {
+            outageHeadline.Text = summary.Headline;
+            outageHeadline.ForeColor = summary.Window > 0 ? SurfaceColor.Ink : SurfaceColor.Muted;
+        }
+    }
+
+    private static bool KeepOnlineEnabled()
+    {
+        try { return AppSettings.ParseMode(AppSettings.Load().priorityMode) != PriorityMode.Off; }
+        catch { return false; }
     }
 
     private void ArrangePages()
@@ -762,7 +833,7 @@ internal sealed partial class DashboardWindow : Form
             ArrangePages();
             PlaceActivePage();
             if (page == HomePage && startLiveServices)
-            { ApplySpeedSample(); ApplyWifi(); RefreshRecentEvents(); RefreshStatus(); }
+            { ApplySpeedSample(); ApplyWifi(); RefreshRecentEvents(); RefreshOutageCard(true); RefreshStatus(); }
         }
         // Lazy construction can take longer than the transition itself. Start
         // after the new page is ready, so its first visit still shows the slide.
@@ -917,7 +988,7 @@ internal sealed partial class DashboardWindow : Form
 
         CardPanel online = ColumnCard(100, 318, "right");
         Heading(online, UiSymbol.Shield, "自动保持在线");
-        AddSettingsSwitch(online, 70, "Settings_KeepOnline", "自动保持在线", "开机自动登录，掉线后自动重新认证", s.autoLogin || s.priorityMode != "Off",
+        AddSettingsSwitch(online, 70, "Settings_KeepOnline", "自动保持在线", "开机登录、掉线重连并通知，关窗仍运行", s.autoLogin || s.priorityMode != "Off",
             delegate(bool value) { SaveKeepOnline(value, null, null, null); }, true);
         Label advanced = Label("高级选项", 9, true, SurfaceColor.Muted, 24, 156, 200, 24);
         advanced.Name = "SettingsAdvancedLabel"; online.Controls.Add(advanced);
@@ -941,7 +1012,7 @@ internal sealed partial class DashboardWindow : Form
 
         CardPanel general = ColumnCard(434, 236, "left");
         Heading(general, UiSymbol.Settings, "常规");
-        AddSettingsSwitch(general, 70, "Settings_Tray", "关闭窗口时留在托盘", "开启后点 × 不退出，在右下角托盘里继续运行", s.minimizeToTray,
+        AddSettingsSwitch(general, 70, "Settings_Tray", "关闭窗口时留在托盘", "开启后点 × 只收起窗口，可从托盘打开", s.minimizeToTray,
             delegate(bool value)
             {
                 try
@@ -1186,7 +1257,7 @@ internal sealed partial class DashboardWindow : Form
             if (currentPage == CheckupPage && pageCache.TryGetValue(currentPage, out checkup)) RefreshDiagnosisNetwork(checkup.Panel);
         }
         if (elapsed - lastWifiMs >= 2000) { lastWifiMs = elapsed; RefreshWifi(); }
-        if (elapsed - lastLogMs >= 10000) { lastLogMs = elapsed; RefreshRecentEvents(); }
+        if (elapsed - lastLogMs >= 10000) { lastLogMs = elapsed; RefreshRecentEvents(); RefreshOutageCard(false); }
         if (currentLinkState == LinkState.Ready && elapsed - lastPingMs >= 30000)
         {
             lastPingMs = elapsed;

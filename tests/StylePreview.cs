@@ -63,12 +63,34 @@ internal static class StylePreview
         }
     }
 
+    // Sample drops for the heatmap: a recurring late-evening drop plus scattered ones.
+    private static void SeedOutages()
+    {
+        var list = new List<OutageRecord>();
+        DateTime today = DateTime.Now.Date;
+        var random = new Random(7);
+        for (int d = 0; d < 28; d++)
+        {
+            if (d % 2 == 0) list.Add(Drop(today.AddDays(-d).AddHours(23).AddMinutes(random.Next(5, 50)), 20 + random.Next(40)));
+            if (d % 5 == 1) list.Add(Drop(today.AddDays(-d).AddHours(13 + random.Next(6)).AddMinutes(random.Next(60)), 8 + random.Next(30)));
+        }
+        list.Add(Drop(today.AddHours(Math.Min(DateTime.Now.Hour, 9)), 185));
+        File.WriteAllText(AppPaths.OutageHistory, new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(list.OrderBy(r => r.startUtc).ToList()));
+    }
+
+    private static OutageRecord Drop(DateTime local, int seconds)
+    {
+        long start = local.ToUniversalTime().Ticks;
+        return new OutageRecord { startUtc = start, endUtc = start + TimeSpan.FromSeconds(seconds).Ticks, autoRecovered = true };
+    }
+
     private static void Run(string output)
     {
         string data = Path.Combine(output, "isolated-data"); Directory.CreateDirectory(data);
-        foreach (string name in new[] { "Data", "Secret", "Settings", "Log", "Startup", "RecoveryState", "MonitorStatus" })
+        foreach (string name in new[] { "Data", "Secret", "Settings", "Log", "Startup", "RecoveryState", "MonitorStatus", "OutageHistory" })
             typeof(AppPaths).GetField(name).SetValue(null, name == "Data" ? data : Path.Combine(data, name + ".json"));
         AppSettings.Save(new SettingsRecord { priorityMode = "Off", autoLogin = false, carrier = "auto", checkIntervalSeconds = 45 });
+        SeedOutages();
         Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
         File.WriteAllText(Path.Combine(output, "fonts.txt"), "numeric=" + UiFont.NumericFamily);
 
@@ -96,6 +118,11 @@ internal static class StylePreview
                     string[] samples = { "13:02    认证掉线，已自动恢复", "13:01    检测到校园网认证失效", "11:41    网络正常", "08:15    已登录校园网", "08:15    自动保持在线已启动" };
                     for (int i = 0; i < lines.Length; i++) { lines[i].Text = "●   " + samples[i]; lines[i].ForeColor = i == 1 ? Color.FromArgb(154, 95, 18) : SurfaceColor.Ink; }
                     Pump(900);
+                    Invoke(w, "RefreshOutageCard", true); Pump(200);
+                    Panel homeScroll = Field<Panel>(w, "home");
+                    homeScroll.AutoScrollPosition = new Point(0, 2000); Pump(150);
+                    Capture(w, Path.Combine(output, "page-1-scroll.png"));
+                    homeScroll.AutoScrollPosition = Point.Empty; Pump(50);
                 }
                 if (page == DashboardWindow.GamePage)
                 {
