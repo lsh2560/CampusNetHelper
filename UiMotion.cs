@@ -10,12 +10,10 @@ using System.Linq;
 internal static class UiMotion
 {
     private static readonly HashSet<UiTransition> active = new HashSet<UiTransition>();
-    private static readonly Timer timer = new Timer { Interval = 15 };
     internal static bool Reduced { get; private set; }
     private static bool systemAnimations = true;
     internal static bool Enabled { get { return !Reduced && systemAnimations && !SystemInformation.HighContrast; } }
     internal static int ActiveCount { get { return active.Count; } }
-    static UiMotion() { timer.Tick += Tick; }
     internal static void Configure(bool reduced)
     {
         Reduced = reduced;
@@ -24,9 +22,9 @@ internal static class UiMotion
         AntdUI.Config.Animation = Enabled;
         if (!Enabled) foreach (UiTransition item in new List<UiTransition>(active)) item.Finish();
     }
-    internal static void Add(UiTransition transition) { active.Add(transition); timer.Start(); }
-    internal static void Remove(UiTransition transition) { active.Remove(transition); if (active.Count == 0) timer.Stop(); }
-    private static void Tick(object sender, EventArgs e)
+    internal static void Add(UiTransition transition) { active.Add(transition); FrameClock.Start(Tick); }
+    internal static void Remove(UiTransition transition) { active.Remove(transition); if (active.Count == 0) FrameClock.Stop(Tick); }
+    private static void Tick()
     {
         foreach (UiTransition item in new List<UiTransition>(active)) item.Step();
     }
@@ -160,8 +158,9 @@ internal class BufferedPanel : Panel
     internal BufferedPanel()
     {
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
-            ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
     }
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); UiTheme.DarkenScrollbars(this); }
 }
 
 internal sealed class AdaptiveActionRow : FlowLayoutPanel
@@ -210,13 +209,16 @@ internal sealed class UiPaintBatch : IDisposable
                 owner.Invalidate();
         }
     }
+    // These paint at once, without a message: a picture kept for scrolling is out of date.
     internal static void Render(Control control)
     {
+        PagePicture.Forget();
         if (!control.IsDisposed && control.IsHandleCreated)
             RedrawWindow(control.Handle, IntPtr.Zero, IntPtr.Zero, 0x0185);
     }
     internal static void PresentRestored(Control control)
     {
+        PagePicture.Forget();
         if (!control.IsDisposed && control.IsHandleCreated && control.Visible)
             // INVALIDATE | ERASE | ALLCHILDREN | UPDATENOW. Native/transparent
             // children need their backgrounds restored too; all painting is
@@ -225,6 +227,7 @@ internal sealed class UiPaintBatch : IDisposable
     }
     internal static void FlushPending(Control control)
     {
+        PagePicture.Forget();
         if (!control.IsDisposed && control.IsHandleCreated && control.Visible)
             // ALLCHILDREN | UPDATENOW. Process existing dirt only: neither
             // INVALIDATE nor ERASE creates a second full-tree presentation.
@@ -238,6 +241,14 @@ internal sealed class UiPaintBatch : IDisposable
 // avoiding recursive ShowWindow/HideWindow painting on every cached switch.
 internal static class UiPageDeck
 {
+    // Complete, enabled and ready to be drawn, but still outside the viewport.
+    internal static void MakeReady(Control page, Point origin)
+    {
+        if (!page.Visible) { page.Location = new Point(-10000, origin.Y); page.Visible = true; }
+        PrepareHandles(page);
+        page.Enabled = true;
+    }
+
     internal static void Activate(Control host, IList<Control> pages, Control destination, Point origin)
     {
         bool changed = false;
@@ -272,7 +283,7 @@ internal static class UiPageDeck
         if (host.Controls.GetChildIndex(destination) != 0) destination.BringToFront();
         destination.Invalidate(true);
     }
-    private static void PrepareHandles(Control control)
+    internal static void PrepareHandles(Control control)
     {
         IntPtr handle = control.Handle;
         foreach (Control child in control.Controls) PrepareHandles(child);

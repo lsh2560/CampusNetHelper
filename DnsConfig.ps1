@@ -3,7 +3,10 @@
     [int]$InterfaceIndex,
     [string]$InterfaceGuid,
     [ValidateSet('tencent','aliyun','huawei','campus','automatic')][string]$Provider = 'automatic',
-    [Parameter(Mandatory)][string]$ResultPath
+    [Parameter(Mandatory)][string]$ResultPath,
+    # The chosen school's own DNS server and domain; 'none' when it has none configured.
+    [ValidatePattern('^(none|\d{1,3}(\.\d{1,3}){3})$')][string]$CampusDns = '210.43.112.1',
+    [ValidatePattern('^(none|[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+)$')][string]$CampusDomain = 'usc.edu.cn'
 )
 $ErrorActionPreference = 'Stop'
 $stateDir = Join-Path $env:LOCALAPPDATA 'CampusEthernetAutoLogin\dns-backups'
@@ -50,25 +53,26 @@ try {
         'tencent' { @('119.29.29.29','182.254.116.116') }
         'aliyun' { @('223.5.5.5','223.6.6.6') }
         'huawei' { @('122.112.208.1','139.9.23.90') }
-        'campus' { @('210.43.112.1') }
+        'campus' { if ($CampusDns -eq 'none') { throw '还没有填写校内 DNS，请先在「我的学校」里填写。' }; @($CampusDns) }
         'automatic' { @() }
     }
     if (-not (Test-Path -LiteralPath $backup)) { Save-Json $backup $snapshot }
     $added = @()
     try {
-        if ($Provider -in @('tencent','aliyun','huawei')) {
+        $split = $CampusDns -ne 'none' -and $CampusDomain -ne 'none'
+        if ($split -and $Provider -in @('tencent','aliyun','huawei')) {
             $existing = @(Get-DnsClientNrptRule)
-            foreach ($namespace in @('usc.edu.cn','.usc.edu.cn')) {
+            foreach ($namespace in @($CampusDomain, ('.' + $CampusDomain))) {
                 $conflict = @($existing | Where-Object { $namespace -in $_.Namespace -and $_.Name -notin @($snapshot.rules) })
                 if ($conflict.Count -gt 0) {
                     foreach ($existingRule in $conflict) {
                         $existingServers = @((@($existingRule.NameServers) -join ',') -split '[,;\s]+' | Where-Object { $_ })
-                        if ($existingServers.Count -ne 1 -or $existingServers[0] -ne '210.43.112.1') { throw '已有不同的校内域名分流规则，助手保留原规则。请由管理员确认是否兼容。' }
+                        if ($existingServers.Count -ne 1 -or $existingServers[0] -ne $CampusDns) { throw '已有不同的校内域名分流规则，助手保留原规则。请由管理员确认是否兼容。' }
                     }
                     continue # Compatible pre-existing rules remain owned by their original creator.
                 }
                 if (-not @($existing | Where-Object { $namespace -in $_.Namespace -and $_.Name -in @($snapshot.rules) }).Count) {
-                    $rule = Add-DnsClientNrptRule -Namespace $namespace -NameServers '210.43.112.1' -DisplayName ('CampusNetHelper-' + $guid) -PassThru
+                    $rule = Add-DnsClientNrptRule -Namespace $namespace -NameServers $CampusDns -DisplayName ('CampusNetHelper-' + $guid) -PassThru
                     $added += $rule.Name
                     $snapshot.rules = @($snapshot.rules) + @($rule.Name)
                     Save-Json $backup $snapshot
@@ -81,7 +85,7 @@ try {
             Get-DnsClientServerAddress -InterfaceIndex $InterfaceIndex -AddressFamily IPv4 | Set-DnsClientServerAddress -ServerAddresses $servers
         }
         Clear-DnsClientCache
-        Save-Json $ResultPath @{ok=$true; message='DNS 已更新（仅 IPv4）。外部 DNS 保留南华校内域名解析；IPv6 DNS 保持原设置。请按需测试校内网站。'}
+        Save-Json $ResultPath @{ok=$true; message=('DNS 已更新（仅 IPv4）。' + $(if ($split) { "外部 DNS 保留校内域名 $CampusDomain 的解析；" } else { '没有设置校内域名分流，校内网站打不开时请换回自动获取；' }) + 'IPv6 DNS 保持原设置。请按需测试校内网站。')}
     } catch {
         try { Restore-Dns $before $InterfaceIndex } catch { }
         foreach ($rule in $added) { Get-DnsClientNrptRule -Name $rule -ErrorAction SilentlyContinue | Remove-DnsClientNrptRule -Force }

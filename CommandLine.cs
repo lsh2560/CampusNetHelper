@@ -13,6 +13,8 @@ internal static class CommandLine
 
     internal static bool Handles(string[] args)
     {
+        if (args.Length > 0 && args[0].ToLowerInvariant() == "--diagnose") return true;
+        if (args.Length == 1 && args[0].ToLowerInvariant() == "--mcp") return true;
         if (args.Length != 1) return false;
         string a = args[0].ToLowerInvariant();
         return a == "--status" || a == "--login" || a == "--check-now" || a == "--help" || a == "-h" || a == "/?";
@@ -20,6 +22,8 @@ internal static class CommandLine
 
     internal static int Run(string[] args)
     {
+        // The pipe belongs to the MCP client; nothing else may be written to it.
+        if (args[0].ToLowerInvariant() == "--mcp") return NetCareMcp.Run();
         // Attach even when piped: the parent console's code page is the one the
         // caller (cmd or PowerShell) decodes our output with.
         AttachConsole(-1);
@@ -28,6 +32,7 @@ internal static class CommandLine
             case "--status": return Status();
             case "--login": return Login();
             case "--check-now": return CheckNow();
+            case "--diagnose": return Diagnose(String.Join(" ", args, 1, args.Length - 1));
             default: Console.WriteLine(Help); return 0;
         }
     }
@@ -37,7 +42,9 @@ internal static class CommandLine
         "  --status     检查校园网认证状态。退出码：0 在线，10 需要登录，20 无法判断\r\n" +
         "  --login      需要时登录一次（遵守 10 分钟 3 次的限制）。退出码：0 成功，1 失败，2 需要人工处理，3 已有登录在进行，4 达到频率限制\r\n" +
         "  --check-now  让后台「自动保持在线」立即复查一次。退出码：0 已通知，1 后台没有运行\r\n" +
-        "  --page <首页|游戏|体检|设置|工具>  打开主界面并跳到指定页面\r\n" +
+        "  --diagnose [问题]  用 NetCare 诊断一次，只检测、不修改。退出码：0 没有发现问题，1 发现问题\r\n" +
+        "  --mcp        作为 MCP 服务运行，供 Claude Code 等 AI 工具调用只读检测\r\n" +
+        "  --page <首页|诊断|游戏|体检|设置|学校|工具>  打开主界面并跳到指定页面\r\n" +
         "在 PowerShell 中请这样运行以看到输出：CampusNetHelper.exe --status | Out-String";
 
     internal static string StatusText(int code)
@@ -60,7 +67,8 @@ internal static class CommandLine
     private static int Status()
     {
         string reason;
-        int code = CampusPortalClient.Probe(out reason);
+        int code = SchoolPortal.Probe(out reason);
+        Console.WriteLine("学校：" + SchoolStore.Current.DisplayName + "（" + SchoolSystems.Name(SchoolStore.Current.system) + "）");
         Console.WriteLine("校园网认证：" + StatusText(code) + (reason.Length > 0 ? "（" + reason + "）" : ""));
         MonitorStatusRecord monitor = MonitorStatusStore.Read();
         bool running = monitor != null && monitor.state != "stopped" &&
@@ -73,7 +81,7 @@ internal static class CommandLine
     {
         string reason;
         // Already online: do not spend one of the three attempts.
-        if (CampusPortalClient.Probe(out reason) == CampusPortalClient.StatusOnline)
+        if (SchoolPortal.Probe(out reason) == CampusPortalClient.StatusOnline)
         {
             Console.WriteLine("校园网已经在线，无需登录");
             return CampusLogin.Success;
@@ -82,6 +90,21 @@ internal static class CommandLine
         Console.WriteLine(LoginText(code));
         if (code == CampusLogin.Success) ConnectionMonitor.NotifyManualLogin();
         return code;
+    }
+
+    // Read-only: prints the checks and the conclusion, repairs nothing and keeps no record.
+    private static int Diagnose(string question)
+    {
+        string key = null;
+        try { if (AppSettings.Load().netcareCloud) key = NetCareKey.Load(); } catch { }
+        Console.WriteLine("NetCare 正在检查，大约 15 秒…");
+        NetCareDiagnosis d = new NetCareEngine().Run(question.Trim().Length == 0 ? "检查一下现在的网络有没有问题" : question.Trim(), key, CancellationToken.None,
+            delegate(NetCareStep step) { Console.WriteLine("  " + (step.Ok ? "√ " : "× ") + NetCareText.Tool(step.Tool) + "：" + DashboardWindow.CareStepSummary(step)); });
+        Console.WriteLine("结论：" + d.Title + "（" + (d.Source == "cloud" ? "云端 AI" : "本地规则") + "，" + NetCareCatalog.ConfidenceText(d.Confidence) + "，用时 " + d.Seconds.ToString("0.0") + " 秒）");
+        foreach (NetCareEvidence e in d.Evidence) Console.WriteLine("  · " + NetCareText.Evidence(e));
+        Console.WriteLine("建议：" + d.Advice);
+        if (d.Fallback.Length > 0) Console.WriteLine("说明：" + d.Fallback + "，这次用的是本地规则");
+        return d.Cause == "no_fault" ? 0 : 1;
     }
 
     private static int CheckNow()
@@ -104,9 +127,11 @@ internal static class CommandLine
         switch ((value ?? "").Trim().ToLowerInvariant())
         {
             case "home": case "首页": return DashboardWindow.HomePage;
+            case "netcare": case "诊断": case "ai 诊断": return DashboardWindow.NetCarePage;
             case "game": case "游戏": case "游戏模式": return DashboardWindow.GamePage;
             case "checkup": case "体检": case "体检与报告": return DashboardWindow.CheckupPage;
             case "settings": case "设置": return DashboardWindow.SettingsPage;
+            case "school": case "学校": case "我的学校": return DashboardWindow.SchoolPage;
             case "tools": case "工具": case "高级工具": return DashboardWindow.ToolsPage;
             default: return null;
         }

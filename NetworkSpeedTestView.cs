@@ -15,8 +15,8 @@ internal sealed partial class NetworkSpeedTestView : UserControl
     private BandwidthMeasurement downloadResult, uploadResult;
     private string report;
     internal Action<string> CopyResult = Clipboard.SetText;
-    private static readonly Color ErrorColor = Color.FromArgb(172, 47, 47);
-    private static readonly Color AttentionColor = Color.FromArgb(145, 99, 22);
+    private static Color ErrorColor { get { return SurfaceColor.Red; } }
+    private static Color AttentionColor { get { return SurfaceColor.Amber; } }
     internal bool Running { get { return running; } }
     private bool campusOnly;
     internal bool CampusOnly
@@ -57,7 +57,7 @@ internal sealed partial class NetworkSpeedTestView : UserControl
     private void SetState(string text, Color color)
     {
         stateBadge.Text = text; stateBadge.ForeColor = color;
-        stateBadge.BackColor = Color.White;
+        stateBadge.BackColor = SurfaceColor.Card;
         progressBar.Fill = color;
     }
     private void Ui(Action action)

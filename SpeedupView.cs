@@ -67,9 +67,11 @@ internal sealed class SpeedupView : UserControl
             label.TextChanged += delegate(object sender, EventArgs e) { var target = (Label)sender; details.SetToolTip(target, target.Text); };
         }
     }
+    protected override void OnEnabledChanged(EventArgs e) { if (IsHandleCreated) PagePanel.Switch(this, Enabled); else base.OnEnabledChanged(e); }
     private AntdUI.TabPage Page(string title)
     {
-        var page = new AntdUI.TabPage { Text = title, BackColor = Color.White, Padding = UiScale.Pad(18, 14, 18, 16), AutoScroll = true };
+        var page = new AntdUI.TabPage { Text = title, BackColor = SurfaceColor.Card, Padding = UiScale.Pad(18, 14, 18, 16), AutoScroll = true };
+        page.HandleCreated += delegate { UiTheme.DarkenScrollbars(page); };
         tabs.Pages.Add(page); return page;
     }
     private new TableLayoutPanel Layout(AntdUI.TabPage page, params int[] heights)
@@ -90,12 +92,12 @@ internal sealed class SpeedupView : UserControl
     private static void StyleButton(FlatAction button, bool primary)
     {
         button.Font = new Font("Microsoft YaHei UI", 10.5f);
-        button.BackColor = primary ? UiColor.Blue : Color.White;
+        button.BackColor = primary ? SurfaceColor.Accent : SurfaceColor.Card;
         button.ForeColor = primary ? Color.White : UiColor.Ink;
     }
     private static ComboBox Choice(params object[] values)
     {
-        var combo = new UiCombo { Width = UiScale.Px(135), Font = new Font("Microsoft YaHei UI", 10f), ItemHeight = UiScale.Px(24), BackColor = Color.White, ForeColor = UiColor.Ink, Margin = UiScale.Pad(3, 6, 6, 3) };
+        var combo = new UiCombo { Width = UiScale.Px(135), Font = new Font("Microsoft YaHei UI", 10f), ItemHeight = UiScale.Px(24), BackColor = SurfaceColor.Card, ForeColor = UiColor.Ink, Margin = UiScale.Pad(3, 6, 6, 3) };
         combo.Items.AddRange(values); if (values.Length > 0) combo.SelectedIndex = 0; return combo;
     }
     private static UiResultTable Grid(params string[] columns) { return new UiResultTable(columns); }
@@ -167,7 +169,7 @@ internal sealed class SpeedupView : UserControl
     private void BuildDns()
     {
         var page = Page("DNS 设置"); var layout = Layout(page, 54, 52, 82, 238, 56, 100, 64);
-        layout.Controls.Add(Note("仅修改所选网卡的 IPv4 DNS，IPv6 设置保持原样。外部 DNS 配置附带南华校内域名分流。"), 0, 0);
+        layout.Controls.Add(Note("仅修改所选网卡的 IPv4 DNS，IPv6 设置保持原样。填写过校内 DNS 和域名的学校，外部 DNS 会附带校内域名分流。"), 0, 0);
         var row = Row(); adapters = Choice(); adapters.Width = UiScale.Px(385); row.Controls.Add(adapters);
         row.Controls.Add(Action("刷新网卡", 120, delegate { RefreshAdapters(); })); row.Controls.Add(Action("测试 DNS 延迟", 140, RunDnsTests)); layout.Controls.Add(row, 0, 1);
         dnsCurrent = Note(""); dnsCurrent.AutoEllipsis = false; layout.Controls.Add(dnsCurrent, 0, 2);
@@ -175,7 +177,8 @@ internal sealed class SpeedupView : UserControl
         dnsGrid.AddRow("腾讯 DNSPod", "119.29.29.29 / 182.254.116.116", "—", "未测试");
         dnsGrid.AddRow("阿里 DNS", "223.5.5.5 / 223.6.6.6", "—", "未测试");
         dnsGrid.AddRow("华为云 DNS", "122.112.208.1 / 139.9.23.90", "—", "未测试");
-        dnsGrid.AddRow("校内 DNS", "210.43.112.1", "—", "未测试");
+        // A school without its own DNS configured keeps the row, so the row order never changes.
+        dnsGrid.AddRow("校内 DNS", CampusDns.Length > 0 ? CampusDns : "没有填写", "—", CampusDns.Length > 0 ? "未测试" : "可在「我的学校」填写");
         dnsGrid.AddRow("自动获取", "由当前网络分配", "—", "不测试"); layout.Controls.Add(dnsGrid, 0, 3);
         var buttons = Row(); buttons.Controls.Add(Action("应用选中的 DNS", 170, delegate { ConfigureDns(false); }));
         buttons.Controls.Add(Action("恢复此网卡原 DNS", 185, delegate { ConfigureDns(true); })); layout.Controls.Add(buttons, 0, 4);
@@ -183,6 +186,7 @@ internal sealed class SpeedupView : UserControl
         layout.Controls.Add(Note("延迟为首地址解析 www.qq.com 的三次中位数；只反映解析响应，不代表下载带宽。"), 0, 6);
         adapters.SelectedIndexChanged += delegate { ShowDns(); }; RefreshAdapters();
     }
+    private static string CampusDns { get { return SchoolStore.Current.dns ?? ""; } }
     private void Ui(Action action)
     {
         if (!IsDisposed && IsHandleCreated) try { BeginInvoke((MethodInvoker)delegate { if (!IsDisposed) action(); }); } catch (InvalidOperationException) { }
@@ -210,7 +214,7 @@ internal sealed class SpeedupView : UserControl
     {
         string path = probePath.Text.Trim();
         if (!path.StartsWith("/") || path.StartsWith("//") || path.Contains("://") || path.Contains("\\")) { status.Text = "请填写以 / 开头的镜像文件相对路径。"; return; }
-        for (int i = 0; i < mirrors.Rows.Count; i++) { mirrors.Rows[i].SetValues(MirrorSite.All[i].Name, "—", "—", "—", "—", "等待测试"); mirrors.Rows[i].DefaultCellStyle.BackColor = Color.White; }
+        for (int i = 0; i < mirrors.Rows.Count; i++) { mirrors.Rows[i].SetValues(MirrorSite.All[i].Name, "—", "—", "—", "—", "等待测试"); mirrors.Rows[i].DefaultCellStyle.BackColor = SurfaceColor.Card; }
         Work("镜像服务器测速", true, token => Task.Run(delegate {
             double fastest = 0; int best = -1;
             for (int i = 0; i < MirrorSite.All.Length; i++)
@@ -229,14 +233,14 @@ internal sealed class SpeedupView : UserControl
                 catch (Exception ex) { string message = ex.Message; Ui(delegate { mirrors.Rows[index].Cells[5].Value = message; mirrors.Rows[index].Cells[5].ToolTipText = message; }); }
                 if (token.WaitHandle.WaitOne(600)) token.ThrowIfCancellationRequested();
             }
-            if (best >= 0) { int selected = best; Ui(delegate { mirrors.Rows[selected].Selected = true; mirrors.CurrentCell = mirrors.Rows[selected].Cells[0]; mirrors.Rows[selected].DefaultCellStyle.BackColor = Color.FromArgb(236, 245, 239); }); }
+            if (best >= 0) { int selected = best; Ui(delegate { mirrors.Rows[selected].Selected = true; mirrors.CurrentCell = mirrors.Rows[selected].Cells[0]; mirrors.Rows[selected].DefaultCellStyle.BackColor = SurfaceColor.GreenTint; }); }
         }));
     }
     private void RunStreamTests(object sender, EventArgs args)
     {
         Uri url; try { url = TransferEngine.ParseUrl(testUrl.Text.Trim()); } catch (Exception ex) { status.Text = ex.Message; return; }
         long bytes = (8L << sample.SelectedIndex) * 1024 * 1024;
-        for (int i = 0; i < 8; i++) { streams.Rows[i].SetValues(i + 1, "—", "—", "—", "—", "等待测试"); streams.Rows[i].DefaultCellStyle.BackColor = Color.White; }
+        for (int i = 0; i < 8; i++) { streams.Rows[i].SetValues(i + 1, "—", "—", "—", "—", "等待测试"); streams.Rows[i].DefaultCellStyle.BackColor = SurfaceColor.Card; }
         suggestion.Text = "测试中，建议值将在两轮完整结束后显示。本次最多约 " + (bytes * 16 / 1048576) + " MiB。";
         Work("1—8 连接对比测速", true, token => Task.Run(delegate {
             var file = TransferEngine.Inspect(url, token); var results = new TransferStats[8, 2];
@@ -255,7 +259,7 @@ internal sealed class SpeedupView : UserControl
             for (int i = 0; i < 8; i++) { var total = new TransferStats { Bytes = results[i, 0].Bytes + results[i, 1].Bytes, Seconds = results[i, 0].Seconds + results[i, 1].Seconds }; rates[i] = total.Mbps;
                 int index = i; Ui(delegate { streams.Rows[index].Cells[3].Value = total.MBps.ToString("0.00"); streams.Rows[index].Cells[4].Value = total.Mbps.ToString("0.0"); }); }
             int best = Enumerable.Range(0, 8).First(i => rates[i] >= rates.Max() * .95);
-            Ui(delegate { streams.CurrentCell = streams.Rows[best].Cells[0]; streams.Rows[best].DefaultCellStyle.BackColor = Color.FromArgb(236, 245, 239);
+            Ui(delegate { streams.CurrentCell = streams.Rows[best].Cells[0]; streams.Rows[best].DefaultCellStyle.BackColor = SurfaceColor.GreenTint;
                 suggestion.Text = "本次建议 " + (best + 1) + " 连接，综合 " + rates[best].ToString("0.0") + " Mbps；峰值 " + rates.Max().ToString("0.0") + " Mbps。点击“将选中连接数用于下载”后仍可手动调整。"; });
         }));
     }
@@ -332,9 +336,10 @@ internal sealed class SpeedupView : UserControl
     private void RunDnsTests(object sender, EventArgs args)
     {
         Work("DNS 响应测速", true, token => Task.Run(delegate {
-            string[] addresses = { "119.29.29.29", "223.5.5.5", "122.112.208.1", "210.43.112.1" };
+            string[] addresses = { "119.29.29.29", "223.5.5.5", "122.112.208.1", CampusDns };
             for (int i = 0; i < addresses.Length; i++) {
                 int index = i; var values = new List<double>();
+                if (addresses[i].Length == 0) continue;
                 try { for (int round = 0; round < 3; round++) { token.ThrowIfCancellationRequested(); values.Add(TransferEngine.DnsLatency(addresses[i], token)); }
                     values.Sort(); Ui(delegate { dnsGrid.Rows[index].Cells[2].Value = values[1].ToString("0.0"); dnsGrid.Rows[index].Cells[3].Value = "有效解析 · 三次中位数"; });
                 } catch (Exception ex) { token.ThrowIfCancellationRequested(); string message = ex.Message; Ui(delegate { dnsGrid.Rows[index].Cells[2].Value = "—"; dnsGrid.Rows[index].Cells[3].Value = "超时 / 无有效应答"; dnsGrid.Rows[index].Cells[3].ToolTipText = message; }); }
@@ -353,7 +358,7 @@ internal sealed class SpeedupView : UserControl
             try {
                 var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"),
                     "-NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(AppPaths.Root, "DnsConfig.ps1") + "\" -Action " + (restore ? "Restore" : "Apply") +
-                    " -InterfaceIndex " + index + " -InterfaceGuid \"" + guid + "\" -Provider " + source + " -ResultPath \"" + resultPath + "\"") { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden };
+                    " -InterfaceIndex " + index + " -InterfaceGuid \"" + guid + "\" -Provider " + source + " -CampusDns " + (CampusDns.Length > 0 ? CampusDns : "none") + " -CampusDomain " + (String.IsNullOrEmpty(SchoolStore.Current.domain) ? "none" : SchoolStore.Current.domain) + " -ResultPath \"" + resultPath + "\"") { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden };
                 using (var process = Process.Start(info)) { if (!process.WaitForExit(120000)) throw new IOException("DNS 配置仍在运行，请稍后刷新网卡状态；不要重复提交。"); }
                 if (!File.Exists(resultPath)) throw new IOException("未收到 DNS 配置结果，可能取消了管理员授权。");
                 var result = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(resultPath, Encoding.UTF8));

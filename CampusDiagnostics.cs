@@ -59,6 +59,6 @@ internal static class CampusDiagnostics
     {
         string[] names = { "网络适配器", "Wi-Fi / 有线连接", "IP 地址获取", "私网网关", "本机 DNS 配置", "校园网认证", "校内认证页访问", "网关采样" };
         return result.Summary + Environment.NewLine + String.Join(Environment.NewLine, names.Select((n, i) => "[" + n + "] " + result.States[i] + " · " + result.Details[i])) +
-            Environment.NewLine + result.Advice + Environment.NewLine + "连接检查仅使用私网网关和学校认证服务器；未连接公网测试站点，未发送 DNS 解析查询。";
+            Environment.NewLine + result.Advice + Environment.NewLine + "连接检查只用网关和学校登录页" + (SchoolStore.Current.UsesCaptiveCheck ? "；有没有登录，用微软或小米的联网检测地址判断。" : "；没有连接公网测试站点。") + "没有发送 DNS 解析测试。";
     }
 }

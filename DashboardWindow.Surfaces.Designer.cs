@@ -22,7 +22,7 @@ internal sealed partial class DashboardWindow
 
     private void ArrangeHomeSurface()
     {
-        int available = Math.Max(1, content.Width - S(36));
+        int available = Math.Max(1, content.Width - SystemInformation.VerticalScrollBarWidth - S(30));
         int width = Math.Min(available, S(HomeMaxWidth));
         int x = S(18) + (available - width) / 2;
         int gap = S(16);
@@ -31,16 +31,35 @@ internal sealed partial class DashboardWindow
         heroMetricFrame.SetBounds(S(24), S(116), width - S(48), S(96));
         foreach (Label value in new[] { pingText, heroDown, wifiValue }) value.Font = heroMetricFrame.Width < S(600) ? metricCompactFont : metricWideFont;
         LayoutHeroText();
-        gameCard.SetBounds(x, hero.Bottom + gap, width, S(88));
-        gameButton.SetBounds(width - S(24 + 160), S(24), S(160), S(40));
-        foreach (Label label in gameCard.Controls.OfType<Label>()) label.Width = Math.Max(1, gameButton.Left - label.Left - S(16));
-        eventsCard.SetBounds(x, gameCard.Bottom + gap, width, S(58 + recentLines.Length * RecentLineHeight + 18));
-        eventsCard.Controls.OfType<Label>().First(l => l.Name == "HomeAllLogs").SetBounds(width - S(160), S(18), S(138), S(28));
-        foreach (Label line in recentLines) line.Width = width - S(44);
+        ArrangeAskCard(x, hero.Bottom + gap, width);
+        // Recent events and the game shortcut share a row when there is room for both.
+        bool pair = width >= S(880);
+        int eventsWidth = pair ? (int)((width - gap) * .62) : width, eventsHeight = S(58 + recentLines.Length * RecentLineHeight + 18);
+        Label gameTitle = gameCard.Controls.OfType<Label>().First(l => l.Name == "HomeGameTitle"), gameBody = gameCard.Controls.OfType<Label>().First(l => l.Name == "HomeGameBody");
+        if (pair)
+        {
+            eventsCard.SetBounds(x, homeAsk.Bottom + gap, eventsWidth, eventsHeight);
+            int gameWidth = width - eventsWidth - gap;
+            gameCard.SetBounds(eventsCard.Right + gap, eventsCard.Top, gameWidth, eventsHeight);
+            gameTitle.SetBounds(S(78), S(31), gameWidth - S(102), gameTitle.Height);
+            gameBody.SetBounds(S(24), S(82), gameWidth - S(48), S(76));
+            gameButton.SetBounds(S(24), eventsHeight - S(24 + 42), gameWidth - S(48), S(42));
+        }
+        else
+        {
+            gameCard.SetBounds(x, homeAsk.Bottom + gap, width, S(88));
+            gameButton.SetBounds(width - S(24 + 160), S(24), S(160), S(40));
+            gameTitle.SetBounds(S(78), S(16), Math.Max(1, gameButton.Left - S(94)), gameTitle.Height);
+            gameBody.SetBounds(S(79), S(46), Math.Max(1, gameButton.Left - S(95)), S(24));
+            eventsCard.SetBounds(x, gameCard.Bottom + gap, width, eventsHeight);
+        }
+        gameBody.AutoEllipsis = !pair;
+        eventsCard.Controls.OfType<Label>().First(l => l.Name == "HomeAllLogs").SetBounds(eventsWidth - S(160), S(18), S(138), S(28));
+        foreach (Label line in recentLines) line.Width = eventsWidth - S(44);
         ArrangeQualityCard(x, eventsCard.Bottom + gap, width);
         ArrangeOutageCard(x, qualityCard.Bottom + gap, width);
         home.AutoScrollMinSize = new Size(0, outageCard.Bottom + S(20));
-        foreach (CardPanel card in new[] { hero, gameCard, eventsCard, qualityCard, outageCard }) FitCardContents(card);
+        foreach (CardPanel card in new[] { hero, homeAsk, gameCard, eventsCard, qualityCard, outageCard }) FitCardContents(card);
     }
 
     private void ArrangeQualityCard(int x, int y, int width)
@@ -123,7 +142,7 @@ internal sealed partial class DashboardWindow
             Label tip = Label("·  " + tips[i], 10, false, SurfaceColor.Ink, 24, 68 + i * 34, 300, 30);
             tip.Name = "GameTip" + i; gameTips.Controls.Add(tip);
         }
-        FlatAction processes = Button("查看占网程序", Color.White, SurfaceColor.Blue, 24, 174, 170, 38);
+        FlatAction processes = Button("查看占网程序", SurfaceColor.Card, SurfaceColor.Blue, 24, 174, 170, 38);
         processes.Name = "GameProcesses"; processes.ForeColor = SurfaceColor.Blue; processes.Symbol = UiSymbol.External;
         processes.Click += delegate {
             try { Process.Start(new ProcessStartInfo("resmon.exe") { UseShellExecute = true }); }
@@ -184,7 +203,7 @@ internal sealed partial class DashboardWindow
         }
         // The numeric face has no CJK glyphs; the grade goes on the text line below.
         gameWifiSignal.Text = CampusStabilityLog.Signal(lastWifi);
-        gameWifiSignal.ForeColor = lastWifi.Weak ? Color.FromArgb(154, 95, 18) : SurfaceColor.Ink;
+        gameWifiSignal.ForeColor = lastWifi.Weak ? SurfaceColor.Amber : SurfaceColor.Ink;
         gameWifiDetail.Text = "信号" + lastWifi.Grade + " · " + lastWifi.Ssid + (lastWifi.Band == null ? "" : " · " + lastWifi.Band + " · 信道 " + lastWifi.Channel) +
             "\n连接速率 " + lastWifi.RxMbps + " Mbps · 热点 " + CampusStabilityLog.Tail(lastWifi.Bssid);
         gameWifiRoams.Text = wifiRoamCount == 0 ? "打开软件以来没有切换过热点" : "打开软件以来切换了 " + wifiRoamCount + " 次热点";
@@ -202,7 +221,7 @@ internal sealed partial class DashboardWindow
         diagnosisRoute = new ConnectionRoute { Bounds = R(500, 18, 225, 54) }; checkHero.Controls.Add(diagnosisRoute);
         diagnosisRun = Button("开始体检", SurfaceColor.Blue, Color.White, 22, 96, 220, 42);
         diagnosisRun.Name = "DiagnosisStart"; diagnosisRun.Symbol = UiSymbol.Play;
-        FlatAction repair = Button("重新认证", Color.White, SurfaceColor.Ink, 256, 96, 160, 42);
+        FlatAction repair = Button("重新认证", SurfaceColor.Card, SurfaceColor.Ink, 256, 96, 160, 42);
         repair.Name = "CheckRepair"; repair.Symbol = UiSymbol.Wrench;
         diagnosisRun.Click += delegate { StartDetailedDiagnosis(diagnosisRun); }; repair.Click += delegate { RunLogin(true, repair); };
         checkHero.Controls.Add(diagnosisRun); checkHero.Controls.Add(repair);
@@ -219,7 +238,7 @@ internal sealed partial class DashboardWindow
         diagnosisStates = new Label[names.Length]; diagnosisDetails = new Label[names.Length];
         for (int i = 0; i < names.Length; i++)
         {
-            var row = new SurfacePanel { Bounds = R(22, 88 + i * CheckRowHeight, 650, CheckRowHeight - 4), BackColor = Color.White, Fill = SurfaceColor.Pale, Edge = SurfaceColor.Pale, Radius = 8 };
+            var row = new SurfacePanel { Bounds = R(22, 88 + i * CheckRowHeight, 650, CheckRowHeight - 4), BackColor = SurfaceColor.Card, Fill = SurfaceColor.Pale, Edge = SurfaceColor.Pale, Radius = 8 };
             row.Controls.Add(new UiIcon { Symbol = rowIcons[i], Tint = SurfaceColor.Blue, Bounds = R(10, 9, 34, 34) });
             row.Controls.Add(Label(names[i], 10, true, SurfaceColor.Ink, 56, 4, 260, 25));
             diagnosisDetails[i] = Label("等待检测", 9, false, SurfaceColor.Muted, 56, 28, 450, 22);
@@ -230,7 +249,7 @@ internal sealed partial class DashboardWindow
 
         checkNetwork = ColumnCard(PageTop, 214, "right");
         Heading(checkNetwork, UiSymbol.Laptop, "当前网络");
-        var state = new StatePill { Name = "DiagnosisLink", Text = "正在读取", Font = new Font("Microsoft YaHei UI", 9.5f), ForeColor = SurfaceColor.Muted, BackColor = Color.White, Bounds = R(250, 24, 100, 28) };
+        var state = new StatePill { Name = "DiagnosisLink", Text = "正在读取", Font = new Font("Microsoft YaHei UI", 9.5f), ForeColor = SurfaceColor.Muted, BackColor = SurfaceColor.Card, Bounds = R(250, 24, 100, 28) };
         checkNetwork.Controls.Add(state);
         string[] rows = { "DiagnosisWifi", "DiagnosisAdapter", "DiagnosisIp", "DiagnosisGateway" };
         for (int i = 0; i < rows.Length; i++)
@@ -241,16 +260,16 @@ internal sealed partial class DashboardWindow
 
         checkQuality = ColumnCard(330, 184, "right");
         Heading(checkQuality, UiSymbol.Chart, "延迟与回应");
-        diagnosisLatency = new QualityValueLabel { Name = "DiagnosisLatency", Caption = "延迟", Symbol = UiSymbol.Clock, Text = "延迟  等待检测", Font = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold), ForeColor = SurfaceColor.Blue, BackColor = Color.White };
-        diagnosisLoss = new QualityValueLabel { Name = "DiagnosisLoss", Caption = "未响应", Symbol = UiSymbol.Chart, Text = "未响应  等待检测", Font = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold), ForeColor = SurfaceColor.Green, BackColor = Color.White };
+        diagnosisLatency = new QualityValueLabel { Name = "DiagnosisLatency", Caption = "延迟", Symbol = UiSymbol.Clock, Text = "延迟  等待检测", Font = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold), ForeColor = SurfaceColor.Blue, BackColor = SurfaceColor.Card };
+        diagnosisLoss = new QualityValueLabel { Name = "DiagnosisLoss", Caption = "未响应", Symbol = UiSymbol.Chart, Text = "未响应  等待检测", Font = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold), ForeColor = SurfaceColor.Green, BackColor = SurfaceColor.Card };
         checkQuality.Controls.Add(diagnosisLatency); checkQuality.Controls.Add(diagnosisLoss);
 
         checkAdvice = ColumnCard(506, 176, "right");
         Heading(checkAdvice, UiSymbol.Bulb, "建议");
         diagnosisAdvice = Label("体检完成后，这里会根据结果给出建议。", 10, false, SurfaceColor.Muted, 24, 64, 370, 50);
         diagnosisAdvice.Name = "DiagnosisAdvice"; checkAdvice.Controls.Add(diagnosisAdvice);
-        diagnosisRetry = Button("重新体检", Color.White, SurfaceColor.Ink, 24, 120, 160, 38); diagnosisRetry.Name = "DiagnosisRetry"; diagnosisRetry.Symbol = UiSymbol.Refresh;
-        FlatAction portal = Button("打开认证页", Color.White, SurfaceColor.Ink, 196, 120, 160, 38); portal.Name = "CheckPortal"; portal.Symbol = UiSymbol.External;
+        diagnosisRetry = Button("重新体检", SurfaceColor.Card, SurfaceColor.Ink, 24, 120, 160, 38); diagnosisRetry.Name = "DiagnosisRetry"; diagnosisRetry.Symbol = UiSymbol.Refresh;
+        FlatAction portal = Button("打开认证页", SurfaceColor.Card, SurfaceColor.Ink, 196, 120, 160, 38); portal.Name = "CheckPortal"; portal.Symbol = UiSymbol.External;
         diagnosisRetry.Click += delegate { StartDetailedDiagnosis(diagnosisRun); }; portal.Click += delegate { OpenPortal(); };
         checkAdvice.Controls.Add(diagnosisRetry); checkAdvice.Controls.Add(portal);
         diagnosisFix = Button("一键修复", SurfaceColor.Blue, Color.White, 24, 120, 320, 40);
@@ -260,20 +279,20 @@ internal sealed partial class DashboardWindow
 
         checkTools = ColumnCard(692, 256, "right");
         Heading(checkTools, UiSymbol.Tools, "小工具");
-        AntdUI.Input host = AppUiTheme.Input("210.43.112.9");
+        AntdUI.Input host = AppUiTheme.Input(CampusTargets.PortalName);
         host.Name = "ToolsHost"; host.AccessibleName = "检测目标 IP"; host.Bounds = R(24, 66, 200, 38);
         checkTools.Controls.Add(host);
         FlatAction ping = Button("Ping", SurfaceColor.Blue, Color.White, 236, 64, 90, 40);
-        FlatAction dns = Button("DNS 配置", Color.White, SurfaceColor.Ink, 334, 64, 116, 40);
+        FlatAction dns = Button("DNS 配置", SurfaceColor.Card, SurfaceColor.Ink, 334, 64, 116, 40);
         ping.Name = "ToolsPing"; dns.Name = "ToolsDns";
         checkTools.Controls.Add(ping); checkTools.Controls.Add(dns);
-        var outputFrame = new SurfacePanel { Name = "ToolsOutputFrame", Bounds = R(24, 118, 400, 72), BackColor = Color.White, Fill = UiColor.Pale, Edge = SurfaceColor.Border, Padding = UiScale.Pad(12, 8, 6, 6) };
+        var outputFrame = new SurfacePanel { Name = "ToolsOutputFrame", Bounds = R(24, 118, 400, 72), BackColor = SurfaceColor.Card, Fill = UiColor.Pale, Edge = SurfaceColor.Border, Padding = UiScale.Pad(12, 8, 6, 6) };
         TextBox output = new TextBox { Name = "ToolsOutput", Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, BackColor = UiColor.Pale, BorderStyle = BorderStyle.None,
             Font = new Font("Microsoft YaHei UI", 9.5f), ForeColor = UiColor.Ink, Text = "输入校内 IP 测延迟，或查看本机的 DNS 配置。" };
         outputFrame.Controls.Add(output); checkTools.Controls.Add(outputFrame);
         ping.Click += delegate { RunHostTool(host.Text, true, output, ping, dns); };
         dns.Click += delegate { RunHostTool(host.Text, false, output, ping, dns); };
-        FlatAction windows = Button("Windows 网络设置", Color.White, SurfaceColor.Ink, 24, 202, 210, 38);
+        FlatAction windows = Button("Windows 网络设置", SurfaceColor.Card, SurfaceColor.Ink, 24, 202, 210, 38);
         windows.Name = "ToolsWindowsSettings"; windows.Symbol = UiSymbol.External;
         windows.Click += delegate { try { Process.Start(new ProcessStartInfo("ms-settings:network-status") { UseShellExecute = true }); } catch (Exception ex) { ShowNotice(ex.Message); } };
         checkTools.Controls.Add(windows);
@@ -307,8 +326,8 @@ internal sealed partial class DashboardWindow
         int action = Math.Min(S(240), (left - S(60)) / 2);
         diagnosisRun.SetBounds(S(22), S(96), action, S(42));
         checkHero.Controls.OfType<FlatAction>().First(b => b != diagnosisRun).SetBounds(S(38) + action, S(96), Math.Min(S(180), action), S(42));
-        diagnosisRoute.SetBounds(left - S(250), S(18), S(225), S(54)); diagnosisRoute.Visible = left >= S(760);
-        foreach (Label label in checkHero.Controls.OfType<Label>()) label.Width = Math.Max(1, (diagnosisRoute.Visible ? diagnosisRoute.Left : left - S(24)) - label.Left - S(8));
+        diagnosisRoute.SetBounds(left - S(250), S(18), S(225), S(54)); bool route = left >= S(760); diagnosisRoute.Visible = route;
+        foreach (Label label in checkHero.Controls.OfType<Label>()) label.Width = Math.Max(1, (route ? diagnosisRoute.Left : left - S(24)) - label.Left - S(8));
         foreach (SurfacePanel row in checkResults.Controls.OfType<SurfacePanel>()) row.Width = left - S(44);
         diagnosisSummary.Width = left - S(92);
         checkResults.Controls.OfType<Label>().First(l => l.Name == "DiagnosisExport").SetBounds(left - S(24 + 150), S(19), S(150), S(28));

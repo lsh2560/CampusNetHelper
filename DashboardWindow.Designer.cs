@@ -8,14 +8,16 @@ internal sealed partial class DashboardWindow
     private SurfacePanel heroMetricFrame;
     private Font metricWideFont, metricCompactFont;
 
-    private void ResizeSidebarContent(Label motto, Label footer)
+    private void ResizeSidebarContent(Label footer)
     {
-        motto.Top = sidebar.Height - S(70);
-        footer.Top = sidebar.Height - S(44);
-        navigation.SetBounds(S(12), S(104), sidebar.Width - S(24), System.Math.Max(S(220), sidebar.Height - S(196)));
+        bool compact = sidebar.Width < S(160);
+        footer.Top = sidebar.Height - S(38);
+        themeButton.SetBounds(compact ? (sidebar.Width - S(32)) / 2 : sidebar.Width - S(16 + 32), sidebar.Height - S(43), S(32), S(32));
+        schoolChip.SetBounds(S(compact ? 12 : 16), sidebar.Height - S(110), sidebar.Width - S(compact ? 24 : 32), S(58));
+        navigation.SetBounds(S(12), S(104), sidebar.Width - S(24), System.Math.Max(S(220), sidebar.Height - S(222)));
         // Menu spacing follows the logical height, so short windows keep every item visible.
         int height = UiScale.Logical(sidebar.Height);
-        int gap = height < 700 ? 8 : height < 780 ? 12 : 18;
+        int gap = height < 700 ? 6 : height < 780 ? 10 : 14;
         if (navigation.Gap != gap) navigation.Gap = gap;
     }
 
@@ -45,7 +47,7 @@ internal sealed partial class DashboardWindow
         heroMetrics.SuspendLayout();
 
         heroMetrics.Name = "HeroMetrics";
-        heroMetrics.BackColor = Color.White;
+        heroMetrics.BackColor = Color.Transparent;
         heroMetrics.Margin = Padding.Empty;
         heroMetrics.ColumnCount = 3;
         heroMetrics.RowCount = 1;
@@ -60,14 +62,14 @@ internal sealed partial class DashboardWindow
         var values = new[] { pingText, heroDown, wifiValue };
         var captions = new[] { "延迟", "下载速度", "Wi-Fi 信号" };
         var symbols = new[] { UiSymbol.Clock, UiSymbol.Down, UiSymbol.Wifi };
-        var tints = new[] { SurfaceColor.Blue, SurfaceColor.Blue, SurfaceColor.Green };
+        var tints = new[] { Color.White, Color.White, Color.White };
         for (int i = 0; i < 3; i++)
         {
-            var column = new BufferedPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, BackColor = Color.White };
+            var column = new BufferedPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, BackColor = Color.Transparent };
             var icon = new UiIcon { Symbol = symbols[i], Tint = tints[i], Bounds = R(14, 16, 32, 32) };
-            var caption = new Label { Text = captions[i], Font = new Font("Microsoft YaHei UI", 9.5f), ForeColor = SurfaceColor.Muted, BackColor = Color.White, Bounds = R(56, 12, 160, 24), AutoEllipsis = true };
+            var caption = new Label { Text = captions[i], Font = new Font("Microsoft YaHei UI", 9.5f), ForeColor = HeroSoft, BackColor = Color.Transparent, Bounds = R(56, 12, 160, 24), AutoEllipsis = true };
             if (i == 2) { wifiCaption = caption; caption.Name = "WifiSignalCaption"; }
-            values[i].Font = metricWideFont; values[i].ForeColor = SurfaceColor.Ink;
+            values[i].Font = metricWideFont; values[i].ForeColor = Color.White; values[i].BackColor = Color.Transparent; ((MetricValueLabel)values[i]).UnitColor = HeroSoft;
             values[i].Margin = Padding.Empty;
             values[i].Bounds = R(56, 36, 150, 40);
             column.Controls.Add(icon); column.Controls.Add(caption); column.Controls.Add(values[i]);
@@ -82,10 +84,10 @@ internal sealed partial class DashboardWindow
                 int valueLeft = compact ? S(12) : left, valueTop = S(compact ? 42 : 36);
                 value.SetBounds(valueLeft, valueTop, System.Math.Max(1, column.Width - valueLeft - S(4)), System.Math.Max(1, column.Height - valueTop - S(2)));
             };
-            if (i > 0) column.Controls.Add(new Panel { Bounds = new Rectangle(0, S(20), 1, S(46)), BackColor = SurfaceColor.Border });
+            if (i > 0) column.Controls.Add(new Panel { Bounds = new Rectangle(0, S(20), 1, S(46)), BackColor = Color.FromArgb(60, Color.White) });
             heroMetrics.Controls.Add(column, i, 0);
         }
-        heroMetricFrame = new SurfacePanel { Name = "HeroMetricFrame", Fill = Color.White, BackColor = Color.White, Edge = SurfaceColor.Border, Radius = 10, Padding = UiScale.Pad(6) };
+        heroMetricFrame = new SurfacePanel { Name = "HeroMetricFrame", Fill = Color.FromArgb(30, Color.White), BackColor = Color.Transparent, Edge = Color.FromArgb(38, Color.White), Radius = 14, Padding = UiScale.Pad(6) };
         heroMetricFrame.Controls.Add(heroMetrics); heroMetrics.Dock = DockStyle.Fill; heroMetrics.Padding = Padding.Empty;
         hero.Controls.Add(heroMetricFrame);
         heroMetrics.ResumeLayout(false);

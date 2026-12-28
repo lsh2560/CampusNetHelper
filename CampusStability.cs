@@ -7,12 +7,21 @@ using System.Net.NetworkInformation;
 using System.Text;
 using System.Threading;
 
-// These are the existing school's authentication endpoint and the currently
-// selected local gateway. No hostname resolution or public fallback probes.
+// The chosen school's login server and the currently selected local gateway.
+// No public fallback probes.
 internal static class CampusTargets
 {
-    internal const string Portal = "210.43.112.9";
-    internal const string PortalUrl = "http://210.43.112.9/";
+    // "" when no school or no login page is configured.
+    internal static string Portal { get { return SchoolNetwork.PortalAddress(); } }
+    internal static string PortalUrl { get { return SchoolStore.Current.Origin; } }
+    internal static string PortalName { get { return SchoolNetwork.PortalName; } }
+    // Some schools hand out public addresses; the configured ranges count as campus too.
+    internal static bool CampusAddress(string text)
+    {
+        IPAddress address;
+        return PrivateAddress(text) || IPAddress.TryParse(text ?? "", out address) && address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && address.ToString() == text &&
+            address.GetAddressBytes()[3] != 255 && SchoolNetwork.IsCampusAddress(address);
+    }
     internal static bool PrivateAddress(string text)
     {
         IPAddress address;
@@ -20,10 +29,10 @@ internal static class CampusTargets
         byte[] b = address.GetAddressBytes();
         return b[3] != 255 && (b[0] == 10 || b[0] == 172 && b[1] >= 16 && b[1] <= 31 || b[0] == 192 && b[1] == 168);
     }
-    internal static bool Allowed(string target) { return target == Portal || PrivateAddress(target); }
+    internal static bool Allowed(string target) { return CampusAddress(target) || SchoolNetwork.IsPortal(target); }
     internal static string Gateway(LinkSnapshot link)
     {
-        return link != null && link.State == LinkState.Ready && PrivateAddress(link.Ip) && PrivateAddress(link.Gateway) ? link.Gateway : null;
+        return link != null && link.State == LinkState.Ready && CampusAddress(link.Ip) && CampusAddress(link.Gateway) ? link.Gateway : null;
     }
     internal static string DnsConfiguration(LinkSnapshot link)
     {
@@ -55,13 +64,16 @@ internal sealed class CampusOnlyProbe : ICampusProbe
 {
     public CampusProbeResult Ping(string target, CancellationToken token)
     {
+        if (String.IsNullOrEmpty(target)) return CampusProbeResult.Skipped("没有填写学校登录页地址");
         if (!CampusTargets.Allowed(target)) return CampusProbeResult.Skipped("目标不在校内检测范围");
         token.ThrowIfCancellationRequested();
         try
         {
             using (var ping = new Ping())
             {
-                PingReply reply = ping.Send(IPAddress.Parse(target), 700, new byte[32]);
+                IPAddress address;
+                if (!IPAddress.TryParse(target, out address) && !IPAddress.TryParse(SchoolNetwork.PortalAddress(), out address)) return CampusProbeResult.Skipped("学校服务器地址暂时查不到");
+                PingReply reply = ping.Send(address, 700, new byte[32]);
                 token.ThrowIfCancellationRequested();
                 return reply.Status == IPStatus.Success ? CampusProbeResult.Reply(reply.RoundtripTime) : CampusProbeResult.Missing(reply.Status.ToString());
             }
@@ -72,6 +84,8 @@ internal sealed class CampusOnlyProbe : ICampusProbe
     public string PortalHttp(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        if (CampusTargets.PortalUrl.Length == 0) return "没有填写学校登录页地址，跳过此项";
+        if (CampusTargets.PortalUrl.StartsWith("https:", StringComparison.Ordinal)) ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
         var request = (HttpWebRequest)WebRequest.Create(CampusTargets.PortalUrl);
         request.Proxy = null; request.AllowAutoRedirect = false;
         // Leave from the campus adapter so a VPN or accelerator that owns the
@@ -79,7 +93,7 @@ internal sealed class CampusOnlyProbe : ICampusProbe
         LinkSnapshot link = null;
         try { link = PortalProbe.Link(); } catch { }
         IPAddress local;
-        if (link != null && link.State == LinkState.Ready && CampusTargets.PrivateAddress(link.Ip) && IPAddress.TryParse(link.Ip, out local))
+        if (link != null && link.State == LinkState.Ready && CampusTargets.CampusAddress(link.Ip) && IPAddress.TryParse(link.Ip, out local))
             request.ServicePoint.BindIPEndPointDelegate = delegate(ServicePoint point, IPEndPoint remote, int retry) { return retry == 0 ? new IPEndPoint(local, 0) : null; };
         request.Timeout = 1500; request.ReadWriteTimeout = 1500; request.KeepAlive = false;
         using (token.Register(request.Abort))
@@ -309,7 +323,7 @@ internal sealed class CampusStabilityLog
     {
         var snapshot = Snapshot(); var b = new StringBuilder();
         b.AppendLine("稳连 · 网络记录报告 · v" + typeof(CampusStabilityLog).Assembly.GetName().Version.ToString(3));
-        b.AppendLine("仅检测当前私网网关和学校认证服务器 " + CampusTargets.Portal + "；没有公网连通性检测或公网回退。");
+        b.AppendLine("仅检测当前私网网关和学校认证服务器 " + CampusTargets.PortalName + "；没有测试公网。");
         b.AppendLine("目标采样间隔约 2 秒；请求未完成时跳过重叠采样，短于间隔的波动可能漏采。最多保留最近 300 组样本和 100 条事件。抖动为相邻成功响应的 RTT 差绝对值均值，缺失样本不跨越计算。");
         b.AppendLine("突增规则：至少 5 个成功样本；当前 RTT 大于 30 ms 与此前最多 15 个成功样本中位数的 3 倍两者中的较大值。上下行流量只在采样网卡一致时记录，未采集时显示未测得。");
         b.AppendLine("高流量线索：下载不低于 2 MiB/s 或上传不低于 128 KiB/s，同时还需达到此前最多 15 个流量样本中位数的 3 倍；它只表示同时发生，不证明因果关系。");

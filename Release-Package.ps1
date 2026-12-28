@@ -3,7 +3,7 @@
 $ErrorActionPreference = 'Stop'
 $base = Split-Path -Parent $MyInvocation.MyCommand.Path
 if ([string]::IsNullOrWhiteSpace($Destination)) {
-    $Destination = Join-Path (Split-Path -Parent $base) 'CampusNetHelper-Setup-0.11.0.exe'
+    $Destination = Join-Path (Split-Path -Parent $base) 'CampusNetHelper-Setup-0.16.1.exe'
 }
 $Destination = [IO.Path]::GetFullPath($Destination)
 $stage = Join-Path $env:TEMP ('campus-release-' + [Guid]::NewGuid().ToString('N'))

@@ -7,7 +7,7 @@ using System.Linq;
 using System.Text;
 using System.Windows.Forms;
 
-internal sealed class CampusStabilityView : UserControl
+internal sealed class CampusStabilityView : UserControl, IPageAware
 {
     internal readonly CampusStabilityMonitor Monitor;
     internal Action<string> ExportReport;
@@ -24,7 +24,7 @@ internal sealed class CampusStabilityView : UserControl
     internal CampusStabilityView(Func<bool> workBusy) : this(new CampusStabilityMonitor(), workBusy) { }
     internal CampusStabilityView(CampusStabilityMonitor monitor, Func<bool> workBusy)
     {
-        Monitor = monitor; this.workBusy = workBusy; BackColor = Color.White; Padding = UiScale.Pad(20, 16, 20, 16);
+        Monitor = monitor; this.workBusy = workBusy; BackColor = SurfaceColor.Card; Padding = UiScale.Pad(20, 16, 20, 16);
         Name = "CampusStability";
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 10, Margin = Padding.Empty, Padding = Padding.Empty };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -56,8 +56,9 @@ internal sealed class CampusStabilityView : UserControl
         events = new TextBox { Name = "StabilityEvents", Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill,
             BorderStyle = BorderStyle.None, BackColor = SurfaceColor.Pale, ForeColor = SurfaceColor.Ink, Font = new Font("Microsoft YaHei UI", 9), Text = "还没有记录。打游戏卡了，就点“刚才卡了”。" };
         var eventsFrame = new SurfacePanel { Name = "StabilityEventsFrame", Dock = DockStyle.Fill, Margin = UiScale.Pad(0, 0, 0, 4), Padding = UiScale.Pad(12, 8, 4, 6),
-            BackColor = Color.White, Fill = SurfaceColor.Pale, Edge = SurfaceColor.Border };
+            BackColor = SurfaceColor.Card, Fill = SurfaceColor.Pale, Edge = SurfaceColor.Border };
         eventsFrame.Controls.Add(events);
+        events.HandleCreated += delegate { UiTheme.DarkenScrollbars(events); };
         layout.Controls.Add(eventsFrame, 0, 7);
         var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = true, Margin = Padding.Empty, Padding = UiScale.Pad(0, 5, 0, 0) };
         // Four actions fit on one row down to a 540-logical-pixel-wide card.
@@ -92,7 +93,7 @@ internal sealed class CampusStabilityView : UserControl
     private static FlatAction ActionButton(string text, string name, int width)
     {
         return new FlatAction { Text = text, Name = name, Width = UiScale.Px(width), Height = UiScale.Px(36), Margin = UiScale.Pad(0, 0, 8, 0), Refined = true, Radius = 8,
-            Font = new Font("Microsoft YaHei UI", 9.5f), BackColor = Color.White, ForeColor = SurfaceColor.Blue };
+            Font = new Font("Microsoft YaHei UI", 9.5f), BackColor = SurfaceColor.Card, ForeColor = SurfaceColor.Blue };
     }
     internal void Start()
     {
@@ -124,12 +125,12 @@ internal sealed class CampusStabilityView : UserControl
         gateway.Text = "宿舍网络 · " + snapshot.Gateway.Format(); portal.Text = "学校服务器 · " + snapshot.Portal.Format();
         CampusStabilityInsight finding = CampusStabilityAnalyzer.Analyze(snapshot);
         insight.Text = "判断 · " + finding.Title + "\n" + finding.Detail;
-        insight.ForeColor = finding.State == "stable" ? SurfaceColor.Green : new[] { "gateway", "campus", "loaded", "wifi", "scan" }.Contains(finding.State) ? Color.FromArgb(154, 95, 18) : SurfaceColor.Muted;
+        insight.ForeColor = finding.State == "stable" ? SurfaceColor.Green : new[] { "gateway", "campus", "loaded", "wifi", "scan" }.Contains(finding.State) ? SurfaceColor.Amber : SurfaceColor.Muted;
         chart.Samples = snapshot.Samples; chart.Invalidate();
         export.Enabled = snapshot.Samples.Length > 0 || snapshot.Events.Length > 0;
         if (snapshot.Events.Length > 0) events.Text = String.Join(Environment.NewLine, snapshot.Events.Reverse().Take(12).Select(e => e.Time.ToLocalTime().ToString("HH:mm:ss") + "  " + e.Message));
         var last = snapshot.Samples.LastOrDefault();
-        if (last != null) targets.Text = "宿舍网关 " + (last.Gateway ?? "未取得") + " · 学校服务器 " + CampusTargets.Portal + "\n最近一次 " + last.Time.ToLocalTime().ToString("HH:mm:ss") +
+        if (last != null) targets.Text = "宿舍网关 " + (last.Gateway ?? "未取得") + " · 学校服务器 " + (CampusTargets.PortalName.Length > 0 ? CampusTargets.PortalName : "没有填写") + "\n最近一次 " + last.Time.ToLocalTime().ToString("HH:mm:ss") +
             (last.Wifi == null ? "" : " · Wi-Fi " + CampusStabilityLog.Signal(last.Wifi) + "（" + last.Wifi.Grade + "）") + (last.Http == null ? "" : " · " + last.Http);
     }
     private void SaveReport(string text)
@@ -137,10 +138,10 @@ internal sealed class CampusStabilityView : UserControl
         using (var dialog = new SaveFileDialog { Title = "导出网络记录报告", Filter = "文本报告 (*.txt)|*.txt", FileName = "稳连网络记录-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".txt" })
             if (dialog.ShowDialog(FindForm()) == DialogResult.OK) { File.WriteAllText(dialog.FileName, text, new UTF8Encoding(true)); status.Text = "报告已保存至你选择的位置。"; }
     }
-    protected override void OnEnabledChanged(EventArgs e)
+    protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); PageActive(Enabled); }
+    public void PageActive(bool active)
     {
-        base.OnEnabledChanged(e);
-        if (refresh != null && Monitor != null) { if (Enabled && Monitor.Running) { refresh.Start(); RefreshSnapshot(); } else refresh.Stop(); }
+        if (refresh != null && Monitor != null) { if (active && Monitor.Running) { refresh.Start(); RefreshSnapshot(); } else refresh.Stop(); }
     }
     protected override void Dispose(bool disposing)
     {
@@ -152,7 +153,7 @@ internal sealed class CampusStabilityView : UserControl
 internal sealed class CampusLatencyChart : Control
 {
     internal CampusStabilitySample[] Samples = new CampusStabilitySample[0];
-    internal CampusLatencyChart() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true); BackColor = Color.White; }
+    internal CampusLatencyChart() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true); BackColor = SurfaceColor.Card; }
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e); var samples = Samples;
@@ -163,8 +164,8 @@ internal sealed class CampusLatencyChart : Control
         var box = new Rectangle(axis.Width + UiScale.Px(8), line / 2 + UiScale.Px(2), Math.Max(1, Width - axis.Width - UiScale.Px(14)), Math.Max(1, Height - line * 2 - UiScale.Px(6)));
         double max = Math.Max(20, samples.SelectMany(s => new[] { s.GatewayPing.Milliseconds, s.PortalPing.Milliseconds }).Where(v => v.HasValue).Select(v => (double)v.Value).DefaultIfEmpty(0).Max() * 1.15);
         e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        using (var guide = new Pen(Color.FromArgb(236, 239, 244))) e.Graphics.DrawLine(guide, box.Left, box.Top, box.Right, box.Top);
-        using (var guide = new Pen(Color.FromArgb(242, 244, 248))) e.Graphics.DrawLine(guide, box.Left, box.Top + box.Height / 2, box.Right, box.Top + box.Height / 2);
+        using (var guide = new Pen(SurfaceColor.Border)) e.Graphics.DrawLine(guide, box.Left, box.Top, box.Right, box.Top);
+        using (var guide = new Pen(Color.FromArgb(150, SurfaceColor.Border))) e.Graphics.DrawLine(guide, box.Left, box.Top + box.Height / 2, box.Right, box.Top + box.Height / 2);
         using (var pen = new Pen(SurfaceColor.Border)) e.Graphics.DrawLine(pen, box.Left, box.Bottom, box.Right, box.Bottom);
         TextRenderer.DrawText(e.Graphics, max.ToString("0", CultureInfo.InvariantCulture), Font, new Rectangle(0, box.Top - line / 2, axis.Width, line), SurfaceColor.Faint, flags | TextFormatFlags.Right);
         TextRenderer.DrawText(e.Graphics, "0 ms", Font, new Rectangle(0, box.Bottom - line / 2, axis.Width, line), SurfaceColor.Faint, flags | TextFormatFlags.Right);

@@ -41,6 +41,7 @@ internal static class ResizeAndPaintVerify
         string data=Path.Combine(output,"isolated-data"); Directory.CreateDirectory(data);
         foreach(string name in new[]{"Data","Secret","Settings","Log","Startup","RecoveryState","MonitorStatus","OutageHistory"})
             typeof(AppPaths).GetField(name).SetValue(null,name=="Data"?data:Path.Combine(data,name+".json"));
+        SchoolStore.Save(SchoolPresets.Usc());
         AppSettings.Save(new SettingsRecord{priorityMode="Off",autoLogin=false,quickRecheck=true,carrier="auto",checkIntervalSeconds=45});
         byte[] original=File.ReadAllBytes(AppPaths.Settings);
         Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
@@ -66,7 +67,7 @@ internal static class ResizeAndPaintVerify
             SendMessage(w.Handle,WindowBehavior.SystemCommand,new IntPtr(WindowBehavior.MinimizeCommand),IntPtr.Zero);Pump(80);
             Check(w.Opacity==1 && (GetWindowLong(w.Handle,-20)&0x00080000)==0,"Minimization preserves full-opacity native surface for the system restore animation");
             WindowBehavior.RestoreAndActivate(w);Pump(120);Check(w.Opacity==1 && w.WindowState==FormWindowState.Normal,"Restore does not hide and abruptly reveal the window");
-            string[] pages={"首页","游戏模式","体检与报告","设置","高级工具"};
+            string[] pages={"首页","AI 诊断","游戏模式","体检与报告","设置","高级工具"};
             foreach(Size size in new[]{new Size(1000,640),new Size(1120,720),new Size(1280,820),new Size(1500,900),new Size(1780,1000)})
             {
                 w.Size=UiScale.Sz(size.Width, size.Height);

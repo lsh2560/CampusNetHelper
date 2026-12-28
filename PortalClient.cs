@@ -421,6 +421,10 @@ internal sealed class CampusPortalClient
     private List<KeyValuePair<string, string>> pageParameters = new List<KeyValuePair<string, string>>();
 
     internal IPAddress LocalAddress { get; private set; }
+    // Used by the other schools' systems (SchoolPortals.cs), which share this transport:
+    // same-origin only, no proxy, campus adapter, bounded time and size.
+    internal bool Lenient;
+    internal string Referer;
 
     internal CampusPortalClient() : this(DefaultOrigin, 10000, 70000, 2000, null) { }
 
@@ -523,6 +527,15 @@ internal sealed class CampusPortalClient
         return Request(path, form, 0);
     }
 
+    // A body the user described in the school configuration, sent as it is.
+    internal Page PostRaw(string path, string body)
+    {
+        rawBody = body;
+        try { return Request(path, new KeyValuePair<string, string>[0], 0); }
+        finally { rawBody = null; }
+    }
+    private string rawBody;
+
     private Page Request(string path, IList<KeyValuePair<string, string>> form, int redirects)
     {
         Uri url;
@@ -574,6 +587,7 @@ internal sealed class CampusPortalClient
         long remaining = Remaining();
         if (remaining <= 0) throw new PortalException("校园网认证请求超时");
         int budget = (int)Math.Max(1, Math.Min(timeoutMs, remaining));
+        if (url.Scheme == Uri.UriSchemeHttps) ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
         var request = (HttpWebRequest)WebRequest.Create(url);
         request.Method = form != null ? "POST" : "GET";
         request.AllowAutoRedirect = false;
@@ -593,14 +607,15 @@ internal sealed class CampusPortalClient
         };
         if (cookies.Count > 0) request.Headers[HttpRequestHeader.Cookie] = String.Join("; ", cookies.Select(c => c.Key + "=" + c.Value).ToArray());
         if (csrf.Length > 0) request.Headers["X-CSRF-Token"] = csrf;
+        else if (Lenient && Referer != null) request.Referer = Referer;
         byte[] body = null;
         if (form != null)
         {
-            body = Encoding.UTF8.GetBytes(FormData.Encode(form));
-            request.ContentType = "application/x-www-form-urlencoded; charset=UTF-8";
+            body = Encoding.UTF8.GetBytes(rawBody ?? FormData.Encode(form));
+            request.ContentType = rawBody != null && rawBody.TrimStart().StartsWith("{", StringComparison.Ordinal) ? "application/json; charset=UTF-8" : "application/x-www-form-urlencoded; charset=UTF-8";
             request.ContentLength = body.Length;
             request.Headers["Origin"] = origin;
-            request.Referer = origin + "/tpl/default/login_account.html";
+            request.Referer = Referer ?? origin + "/tpl/default/login_account.html";
         }
 
         int timedOut = 0;
@@ -625,7 +640,7 @@ internal sealed class CampusPortalClient
                     var reply = new Reply { Status = (int)response.StatusCode, Url = response.ResponseUri ?? url, Location = HeaderLines(response.Headers, "Location").FirstOrDefault() };
                     if (reply.Status != 200) return reply;
                     reading = true;
-                    reply.Text = ReadBody(response);
+                    reply.Text = ReadBody(response, Lenient);
                     return reply;
                 }
             }
@@ -638,7 +653,14 @@ internal sealed class CampusPortalClient
         }
     }
 
-    private static string ReadBody(HttpWebResponse response)
+    // Several vendors still answer in GBK without saying so.
+    internal static string Decode(byte[] data)
+    {
+        try { return new UTF8Encoding(false, true).GetString(data); }
+        catch (DecoderFallbackException) { return Encoding.GetEncoding(936).GetString(data); }
+    }
+
+    private static string ReadBody(HttpWebResponse response, bool lenient)
     {
         using (Stream stream = response.GetResponseStream())
         using (var buffer = new MemoryStream())
@@ -652,7 +674,7 @@ internal sealed class CampusPortalClient
             }
             // The connection closed before the announced length arrived.
             if (response.ContentLength >= 0 && buffer.Length < response.ContentLength) throw new PortalException("校园网接口响应中断");
-            return Encoding.UTF8.GetString(buffer.ToArray());
+            return lenient ? Decode(buffer.ToArray()) : Encoding.UTF8.GetString(buffer.ToArray());
         }
     }
 

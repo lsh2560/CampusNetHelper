@@ -53,6 +53,7 @@ internal static class DiagnosisUiVerify
         string data = Path.Combine(output, "isolated-data"); Directory.CreateDirectory(data);
         foreach (string name in new[] { "Data", "Secret", "Log", "Settings", "RecoveryState", "MonitorStatus", "OutageHistory", "Startup" })
             typeof(AppPaths).GetField(name).SetValue(null, name == "Data" ? data : Path.Combine(data, name + ".json"));
+        SchoolStore.Save(SchoolPresets.Usc());
         AppSettings.Save(new SettingsRecord { autoLogin = false, priorityMode = "Off", minimizeToTray = false });
         byte[] initial = File.ReadAllBytes(AppPaths.Settings);
         Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);

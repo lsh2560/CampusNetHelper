@@ -56,6 +56,7 @@ internal static class CaptionCaptureVerify
         string data = Path.Combine(output, "isolated-data"); Directory.CreateDirectory(data);
         foreach (string field in new[] { "Data", "Secret", "Log", "Settings", "RecoveryState", "MonitorStatus", "OutageHistory", "Startup" })
             typeof(AppPaths).GetField(field).SetValue(null, field == "Data" ? data : Path.Combine(data, field + ".json"));
+        SchoolStore.Save(SchoolPresets.Usc());
         AppSettings.Save(new SettingsRecord { autoLogin = false, priorityMode = "Off", minimizeToTray = false, carrier = "auto" });
         byte[] settings = File.ReadAllBytes(AppPaths.Settings);
         Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);

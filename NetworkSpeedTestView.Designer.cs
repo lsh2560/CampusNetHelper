@@ -11,16 +11,16 @@ internal sealed partial class NetworkSpeedTestView
     private void InitializeComponent()
     {
         SuspendLayout();
-        Name = "NetworkSpeedTest"; BackColor = Color.White;
+        Name = "NetworkSpeedTest"; BackColor = SurfaceColor.Card;
         Font = new Font("Microsoft YaHei UI", 10.5f); ForeColor = SurfaceColor.Ink;
         Padding = new Padding(12, 7, 12, 4);
         var root = new TableLayoutPanel { ColumnCount = 1, RowCount = 7, Dock = DockStyle.Fill, Margin = Padding.Empty };
         foreach (int height in new[] { 34, 24, 110, 38, 42, 10 }) root.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        var heading = new BufferedPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, BackColor = Color.White };
+        var heading = new BufferedPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, BackColor = SurfaceColor.Card };
         heading.Controls.Add(new UiIcon { Symbol = UiSymbol.Speed, Bounds = new Rectangle(0, 0, 34, 34) });
         heading.Controls.Add(new Label { Text = "网络测速", Font = new Font("Microsoft YaHei UI", 14, FontStyle.Bold), ForeColor = SurfaceColor.Ink, Bounds = new Rectangle(55, 3, 180, 30) });
-        stateBadge = new StatePill { Name = "BandwidthState", Text = "就绪", Size = new Size(98, 28), ForeColor = SurfaceColor.Green, BackColor = Color.White,
+        stateBadge = new StatePill { Name = "BandwidthState", Text = "就绪", Size = new Size(98, 28), ForeColor = SurfaceColor.Green, BackColor = SurfaceColor.Card,
             Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold) };
         heading.Controls.Add(stateBadge); heading.Resize += delegate { stateBadge.SetBounds(heading.Width - 98, 4, 98, 28); };
         serverLabel = new Label { Dock = DockStyle.Fill, Padding = new Padding(56, 0, 0, 0), ForeColor = SurfaceColor.Muted, Font = new Font("Microsoft YaHei UI", 9.5f),
@@ -35,7 +35,7 @@ internal sealed partial class NetworkSpeedTestView
         uploadSpark = new SampleSpark { Name = "BandwidthUploadChart", Line = SurfaceColor.Green };
         for (int i = 0; i < 2; i++)
         {
-            var box = new SurfacePanel { Dock = DockStyle.Fill, Margin = i == 0 ? new Padding(0, 0, 8, 0) : new Padding(8, 0, 0, 0), BackColor = Color.White, Fill = SurfaceColor.Pale, Radius = 9 };
+            var box = new SurfacePanel { Dock = DockStyle.Fill, Margin = i == 0 ? new Padding(0, 0, 8, 0) : new Padding(8, 0, 0, 0), BackColor = SurfaceColor.Card, Fill = SurfaceColor.Pale, Radius = 9 };
             box.Controls.Add(new UiIcon { Symbol = i == 0 ? UiSymbol.Down : UiSymbol.Up, Tint = i == 0 ? SurfaceColor.Blue : SurfaceColor.Green, Bounds = new Rectangle(16, 16, 36, 36) });
             box.Controls.Add(new Label { Text = i == 0 ? "下载速度" : "上传速度", ForeColor = SurfaceColor.Ink, Font = new Font("Microsoft YaHei UI", 10), Bounds = new Rectangle(64, 8, 130, 24), BackColor = SurfaceColor.Pale });
             Label value = i == 0 ? downloadValue : uploadValue, detail = i == 0 ? downloadDetail : uploadDetail;

@@ -13,26 +13,38 @@ internal static class AppUiTheme
     {
         if (initialized) return;
         initialized = true;
-        AntdUI.Config.Mode = AntdUI.TMode.Light;
+        Refresh();
         AntdUI.Config.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
         AntdUI.Config.TextRenderingHighQuality = true;
         AntdUI.Config.ShadowEnabled = false;
         AntdUI.Config.EmojiEnabled = false;
     }
+    internal static void Refresh()
+    {
+        AntdUI.Config.Mode = SurfaceColor.Dark ? AntdUI.TMode.Dark : AntdUI.TMode.Light;
+        // The library's dark theme draws a black switch knob and neutral grey dialogs.
+        AntdUI.Style.Set(AntdUI.Colour.BgBase, Color.White, "Switch");
+        AntdUI.Style.Set(AntdUI.Colour.BgElevated, SurfaceColor.Dark ? SurfaceColor.Pale : Color.White);
+        AntdUI.Style.SetPrimary(SurfaceColor.Accent);
+    }
     internal static AntdUI.Input Input(string text)
     {
         Initialize();
         return new AntdUI.Input { Text = text, Font = new Font("Microsoft YaHei UI", 10.5f),
-            ForeColor = UiColor.Ink, BackColor = Color.White, Radius = 7, WaveSize = 0,
+            ForeColor = UiColor.Ink, BackColor = SurfaceColor.Card, Radius = 9, WaveSize = 0,
             BorderWidth = 1, BorderColor = SurfaceColor.Control, BorderHover = SurfaceColor.ControlHover,
-            BorderActive = SurfaceColor.Blue, SelectionColor = Color.FromArgb(210, 224, 251) };
+            BorderActive = SurfaceColor.Blue, SelectionColor = SurfaceColor.Selection, PlaceholderColor = SurfaceColor.Faint };
     }
 }
 
 // Adapt the existing action factory to AntdUI without changing the authentication handlers.
-internal sealed class FlatAction : AntdUI.Button
+internal sealed class FlatAction : AntdUI.Button, IPageAware
 {
     internal bool Refined;
+    // On the coloured status card: the main action is solid white, the other one see-through.
+    internal enum HeroTone { None, Solid, Glass }
+    private HeroTone hero;
+    internal HeroTone Hero { get { return hero; } set { if (hero != value) { hero = value; Invalidate(); } } }
     internal UiSymbol Symbol;
     internal bool StackedSymbol;
     private readonly UiTransition hover, press;
@@ -40,17 +52,17 @@ internal sealed class FlatAction : AntdUI.Button
     public int CornerRadius { get { return Radius; } set { Radius = value; } }
     public new Color BackColor
     {
-        get { return base.BackColor ?? Color.White; }
+        get { return base.BackColor ?? SurfaceColor.Card; }
         set
         {
-            bool primary = value.ToArgb() == UiColor.Blue.ToArgb() || value.ToArgb() == SurfaceColor.Blue.ToArgb();
+            bool primary = SurfaceColor.IsAccent(value);
             Type = primary ? AntdUI.TTypeMini.Primary : AntdUI.TTypeMini.Default;
             base.BackColor = value; DefaultBack = value;
-            DefaultBorderColor = primary ? UiColor.Blue : Color.FromArgb(211, 216, 224);
+            DefaultBorderColor = primary ? SurfaceColor.Accent : SurfaceColor.Control;
             // AntdUI's bordered Default buttons use these colors for text and border,
             // not the fill. Pale values make hover/pressed text disappear on white.
-            BackHover = primary ? Color.FromArgb(33, 77, 147) : UiColor.Blue;
-            BackActive = Color.FromArgb(28, 64, 125);
+            BackHover = primary ? SurfaceColor.AccentHover : UiColor.Blue;
+            BackActive = SurfaceColor.AccentPressed;
         }
     }
     public new Color ForeColor { get { return base.ForeColor ?? UiColor.Ink; } set { base.ForeColor = value; } }
@@ -58,10 +70,10 @@ internal sealed class FlatAction : AntdUI.Button
     {
         AppUiTheme.Initialize();
         Font = new Font("Microsoft YaHei UI", 10.5f);
-        Radius = 8; WaveSize = 0; BorderWidth = 1; AutoEllipsis = true;
+        Radius = 10; WaveSize = 0; BorderWidth = 1; AutoEllipsis = true;
         AccessibleRole = AccessibleRole.PushButton;
         Cursor = Cursors.Hand;
-        BackColor = Color.White; ForeColor = UiColor.Ink;
+        BackColor = SurfaceColor.Card; ForeColor = UiColor.Ink;
         hover = new UiTransition(this); press = new UiTransition(this);
         TabStop = true;
     }
@@ -82,6 +94,12 @@ internal sealed class FlatAction : AntdUI.Button
     { keyboardDown = false; AnimateState(); base.OnLostFocus(e); Invalidate(); }
     protected override void OnEnabledChanged(EventArgs e)
     { base.OnEnabledChanged(e); if (!Enabled) { pointerDown = keyboardDown = pointerInside = false; } AnimateState(); }
+    // Leaving the page while pointing at the button must not leave it lit.
+    public void PageActive(bool active)
+    {
+        if (active || hover == null || press == null) return;
+        pointerDown = keyboardDown = pointerInside = false; hover.Snap(0); press.Snap(0);
+    }
     protected override void OnVisibleChanged(EventArgs e)
     {
         base.OnVisibleChanged(e);
@@ -117,7 +135,7 @@ internal sealed class FlatAction : AntdUI.Button
         }
     }
 
-    private bool IsPrimary { get { return BackColor.ToArgb() == UiColor.Blue.ToArgb() || BackColor.ToArgb() == SurfaceColor.Blue.ToArgb(); } }
+    private bool IsPrimary { get { return SurfaceColor.IsAccent(BackColor); } }
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -127,8 +145,7 @@ internal sealed class FlatAction : AntdUI.Button
         double h = hover == null ? 0 : hover.Value, p = press == null ? 0 : press.Value;
         bool primary = IsPrimary, live = Enabled || busy;
         if (busy) { h = 0; p = 0; }
-        Color behind = UiSurface.Behind(this);
-        using (var clear = new SolidBrush(behind)) g.FillRectangle(clear, ClientRectangle);
+        UiSurface.PaintBehind(g, this);
         g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
 
         // Face: 1px side margin and 2px below for the contact shadow. Pressing
@@ -144,27 +161,37 @@ internal sealed class FlatAction : AntdUI.Button
         {
             fill = SurfaceColor.Disabled; border = SurfaceColor.Border; text = icon = SurfaceColor.DisabledText;
         }
+        else if (hero == HeroTone.Solid)
+        {
+            fill = UiMotion.Mix(Color.White, Color.FromArgb(226, 235, 252), Math.Max(h * .7, p)); border = fill; text = icon = Color.FromArgb(30, 64, 160);
+        }
+        else if (hero == HeroTone.Glass)
+        {
+            fill = Color.FromArgb((int)(34 + 24 * h + 20 * p), Color.White); border = Color.FromArgb(90, Color.White); text = icon = Color.White;
+        }
         else if (primary)
         {
-            fill = UiMotion.Mix(UiMotion.Mix(SurfaceColor.Blue, SurfaceColor.BlueHover, h), SurfaceColor.BluePressed, p);
-            border = UiMotion.Mix(fill, SurfaceColor.BluePressed, .35);
+            fill = UiMotion.Mix(UiMotion.Mix(SurfaceColor.Accent, SurfaceColor.AccentHover, h), SurfaceColor.AccentPressed, p);
+            border = UiMotion.Mix(fill, SurfaceColor.AccentPressed, .35);
             text = icon = busy ? Color.FromArgb(225, 234, 255) : Color.White;
         }
         else
         {
-            fill = UiMotion.Mix(UiMotion.Mix(Color.White, Color.FromArgb(246, 248, 252), h), Color.FromArgb(236, 240, 246), p);
+            fill = UiMotion.Mix(UiMotion.Mix(SurfaceColor.Card, SurfaceColor.Hover, h), SurfaceColor.Press, p);
             border = UiMotion.Mix(UiMotion.Mix(SurfaceColor.Control, SurfaceColor.ControlHover, h), SurfaceColor.ControlHover, p);
             text = ForeColor.ToArgb() == Color.White.ToArgb() ? SurfaceColor.Ink : ForeColor;
             if (busy) text = SurfaceColor.Muted;
             icon = SurfaceColor.Blue;
         }
 
-        if (live && p < 1)
+        if (!live && hero != HeroTone.None) { fill = Color.FromArgb(30, Color.White); border = Color.FromArgb(50, Color.White); text = icon = Color.FromArgb(170, 190, 225); }
+
+        if (live && p < 1 && hero != HeroTone.Glass)
         {
             // Contact shadow, tinted by the face colour; it grows on hover and
             // collapses when pressed.
             double lift = (1 - p);
-            Color tint = primary ? SurfaceColor.Blue : Color.FromArgb(16, 28, 54);
+            Color tint = primary ? SurfaceColor.Accent : SurfaceColor.Shadow;
             int a1 = (int)((primary ? 34 + 26 * h : 12 + 8 * h) * lift);
             using (var shadow = CardPanel.MakePath(new Rectangle(face.X, face.Y + 2 * unit, face.Width, face.Height), radius))
             using (var brush = new SolidBrush(Color.FromArgb(Math.Max(0, a1), tint))) g.FillPath(brush, shadow);
@@ -176,7 +203,7 @@ internal sealed class FlatAction : AntdUI.Button
         using (var brush = new SolidBrush(fill))
         using (var pen = new Pen(border))
         { g.FillPath(brush, path); g.DrawPath(pen, path); }
-        if (live && primary && p < .5)
+        if (live && primary && p < .5 && hero == HeroTone.None)
         {
             // A hairline of light along the top edge gives the face a little
             // thickness without turning it into a glossy gradient.
@@ -205,7 +232,7 @@ internal sealed class FlatAction : AntdUI.Button
             int textWidth = Math.Min(Math.Max(0, Width - UiScale.Px(54)), TextRenderer.MeasureText(g, Text, Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width);
             int groupLeft = Math.Max(UiScale.Px(12), (Width - textWidth - iconSize - gap) / 2);
             var glyph = new RectangleF(groupLeft, (Height - 2 * unit - iconSize) / 2F + sink, iconSize, iconSize);
-            if (busy) DrawSpinner(g, glyph, primary ? text : SurfaceColor.Blue);
+            if (busy) DrawSpinner(g, glyph, primary || hero != HeroTone.None ? text : SurfaceColor.Blue);
             else UiSymbols.Draw(g, symbol, glyph, primary || !live ? text : icon);
             textArea = new Rectangle(groupLeft + iconSize + gap, sink, Math.Max(1, Width - groupLeft - iconSize - 2 * gap), Math.Max(1, Height - 2 * unit));
         }
@@ -270,7 +297,7 @@ internal sealed class ModernSwitch : AntdUI.Switch
     public ModernSwitch()
     {
         AppUiTheme.Initialize();
-        Size = UiScale.Sz(52, 28); Fill = UiColor.Blue; FillHover = SurfaceColor.BlueHover; WaveSize = 0;
+        Size = UiScale.Sz(52, 28); Fill = SurfaceColor.Accent; FillHover = SurfaceColor.AccentHover; WaveSize = 0;
         Cursor = Cursors.Hand; TabStop = true; AccessibleRole = AccessibleRole.CheckButton;
         CheckedChanged += delegate { if (Changed != null) Changed(this, EventArgs.Empty); };
     }
@@ -301,12 +328,12 @@ internal sealed class UiResultTable : AntdUI.Table
     {
         AppUiTheme.Initialize();
         Font = new Font("Microsoft YaHei UI", 10.5f); Dock = DockStyle.Fill;
-        base.ForeColor = UiColor.Ink; base.BackColor = Color.White;
+        base.ForeColor = UiColor.Ink; base.BackColor = SurfaceColor.Card;
         ColumnFont = new Font("Microsoft YaHei UI", 10, FontStyle.Bold);
         ColumnBack = SurfaceColor.Pale; ColumnFore = UiColor.Muted;
         BorderColor = SurfaceColor.Border; BorderWidth = 1; Bordered = false;
         Radius = 8; RowHeight = 38; RowHeightHeader = 38; Gaps = new Size(12, 9);
-        RowHoverBg = Color.FromArgb(247, 249, 252); RowSelectedBg = SurfaceColor.BlueTint;
+        RowHoverBg = SurfaceColor.Hover; RowSelectedBg = SurfaceColor.BlueTint;
         RowSelectedFore = UiColor.Ink; LostFocusClearSelection = false; MultipleRows = false;
         EmptyHeader = true; EmptyText = "等待测试"; ShowTip = true;
         AutoSizeColumnsMode = AntdUI.ColumnsMode.Fill;
@@ -337,7 +364,7 @@ internal sealed class UiResultTable : AntdUI.Table
             var record = value as DataRow; int index = record == null ? -1 : data.Rows.IndexOf(record);
             if (index < 0 || index >= Rows.Count) return null;
             Color color = Rows[index].DefaultCellStyle.BackColor;
-            return color.IsEmpty || color.ToArgb() == Color.White.ToArgb() ? null : new AntdUI.Table.CellStyleInfo { BackColor = color };
+            return color.IsEmpty || color.ToArgb() == SurfaceColor.Card.ToArgb() ? null : new AntdUI.Table.CellStyleInfo { BackColor = color };
         };
         UpdateWidths();
     }

@@ -68,6 +68,7 @@ internal static class RestoreSurfaceVerify
         string data = Path.Combine(output, "isolated-data"); Directory.CreateDirectory(data);
         foreach (string name in new[] { "Data", "Secret", "Settings", "Log", "Startup", "RecoveryState", "MonitorStatus", "OutageHistory" })
             typeof(AppPaths).GetField(name).SetValue(null, name == "Data" ? data : Path.Combine(data, name + ".json"));
+        SchoolStore.Save(SchoolPresets.Usc());
         AppSettings.Save(new SettingsRecord { priorityMode = "Off", autoLogin = false, minimizeToTray = false, carrier = "auto", checkIntervalSeconds = 45 });
         byte[] original = File.ReadAllBytes(AppPaths.Settings);
         Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
@@ -75,7 +76,7 @@ internal static class RestoreSurfaceVerify
         {
             w.StartPosition = FormStartPosition.Manual; w.Location = args.Contains("--ui-host") ? new Point(40, 30) : new Point(-20000, -20000);
             w.Size = UiScale.Sz(1280, 820); w.Show(); Pump(150);
-            foreach (string page in args.Contains("--probe") ? new[] { "首页" } : new[] { "首页", "游戏模式", "体检与报告", "设置", "高级工具" })
+            foreach (string page in args.Contains("--probe") ? new[] { "首页" } : new[] { "首页", "AI 诊断", "游戏模式", "体检与报告", "设置", "高级工具" })
             {
                 Page(w, page); Pump(250);
                 if (page == "设置") { Field<Panel>(w, "otherPage").AutoScrollPosition = new Point(0, 180); Pump(30); }

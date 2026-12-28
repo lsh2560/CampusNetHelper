@@ -62,13 +62,14 @@ internal static class PresentationVerify
         string data = Path.Combine(output, "isolated-data"); Directory.CreateDirectory(data);
         foreach (string name in new[] { "Data", "Secret", "Settings", "Log", "Startup", "RecoveryState", "MonitorStatus", "OutageHistory" })
             typeof(AppPaths).GetField(name).SetValue(null, name == "Data" ? data : Path.Combine(data, name + ".json"));
+        SchoolStore.Save(SchoolPresets.Usc());
         AppSettings.Save(new SettingsRecord { autoLogin = false, priorityMode = "Off", minimizeToTray = false, carrier = "auto", checkIntervalSeconds = 45 });
         byte[] original = File.ReadAllBytes(AppPaths.Settings);
         Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
         using (var w = new DashboardWindow(false))
         {
             w.StartPosition = FormStartPosition.Manual; w.Location = new Point(-20000, -20000); w.Size = UiScale.Sz(1280, 820); w.Show(); Pump(200);
-            foreach (string page in new[] { "首页", "游戏模式", "体检与报告", "设置" })
+            foreach (string page in new[] { "首页", "AI 诊断", "游戏模式", "体检与报告", "设置" })
             {
                 Page(w, page); Pump(280);
                 foreach (string transition in new[] { "maximize", "unmaximize", "restore-normal", "restore-maximized" })

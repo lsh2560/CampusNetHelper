@@ -89,6 +89,7 @@ internal static class DesktopInteractionVerify
         string data = Path.Combine(output, "isolated-data"); Directory.CreateDirectory(data);
         foreach (string n in new[] { "Data", "Secret", "Log", "Settings", "RecoveryState", "MonitorStatus", "OutageHistory", "Startup" })
             typeof(AppPaths).GetField(n).SetValue(null, n == "Data" ? data : Path.Combine(data, n + ".json"));
+        SchoolStore.Save(SchoolPresets.Usc());
         AppSettings.Save(new SettingsRecord { autoLogin = false, priorityMode = "Off", minimizeToTray = false });
         Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
         using (var w = new DashboardWindow(false))

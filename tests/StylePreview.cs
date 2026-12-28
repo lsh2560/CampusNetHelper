@@ -34,6 +34,7 @@ internal static class StylePreview
     {
         string output = Path.GetFullPath(args.Length > 0 ? args[0] : "style-preview");
         Directory.CreateDirectory(output);
+        UiTheme.Apply(args.Length > 1 && args[1] == "dark");
         try { Run(output); File.WriteAllText(Path.Combine(output, "preview-done.txt"), "ok " + DateTime.Now.ToString("s")); }
         catch (Exception ex) { File.WriteAllText(Path.Combine(output, "preview-error.txt"), ex.ToString()); Environment.ExitCode = 1; }
     }
@@ -101,12 +102,46 @@ internal static class StylePreview
         return new OutageRecord { startUtc = start, endUtc = start + TimeSpan.FromSeconds(seconds).Ticks, autoRecovered = true };
     }
 
+    // One finished diagnosis, produced by the real local rules from sample readings.
+    private sealed class SampleTools : INetCareTools
+    {
+        public bool Call(string name, IDictionary<string, object> args, CancellationToken token, out Dictionary<string, object> r)
+        {
+            r = new Dictionary<string, object>();
+            switch (name)
+            {
+                case "get_portal_status": r["status"] = "在线"; r["on_campus"] = true; r["detail"] = "学校认证页确认已登录"; break;
+                case "get_adapter_info": r["type"] = "无线"; r["link"] = "已连接"; r["ipv4"] = "192.0.*.*"; r["gateway"] = "192.0.*.*"; r["vpn_active"] = false; break;
+                case "get_wifi_info": r["connected"] = true; r["rssi_dbm"] = -79; r["quality_percent"] = 42; r["roam_at_seconds"] = new List<object>(); break;
+                case "ping_gateway": case "ping_campus_server":
+                    r["interval_seconds"] = .5; r["rtt_ms"] = new List<object> { 6d, 7d, 5d, 188d, 6d, 8d, 143d, 6d, 7d, 5d, 9d, 6d }; NetCareData.AddPingTotals(r); break;
+                case "get_dns_config": r["mode"] = "自动"; r["servers"] = new List<object> { "192.0.2.53" }; break;
+                case "get_traffic": r["download_mib_s"] = .12; r["upload_kib_s"] = 14d; NetCareData.AddTrafficJudgement(r); break;
+            }
+            return true;
+        }
+    }
+    private static void SeedDiagnosis(DashboardWindow w)
+    {
+        var steps = Field<List<NetCareStep>>(w, "careProgress"); steps.Clear();
+        NetCareDiagnosis d = NetCareLocal.Diagnose("打游戏一卡一卡的", new SampleTools(), DateTime.Now, CancellationToken.None, steps.Add);
+        d.Seconds = 11.4;
+        NetCareRecord record = NetCareRecord.From(d, "打游戏一卡一卡的", "user", DateTime.UtcNow);
+        NetCareStore.Clear();
+        NetCareStore.Add(new NetCareRecord { id = "a", utc = DateTime.UtcNow.AddHours(-15).Ticks, trigger = "auto", source = "local", cause = "past_drop", title = "那段时间校园网认证掉过线", feedback = "solved" });
+        NetCareStore.Add(record);
+        Field<AntdUI.Input>(w, "careInput").Text = "打游戏一卡一卡的";
+        record.feedback = "wrong";
+        Invoke(w, "RenderCareSteps", false); Invoke(w, "ShowCareRecord", record); Invoke(w, "RefreshCareRecent");
+    }
+
     private static void Run(string output)
     {
         string data = Path.Combine(output, "isolated-data"); Directory.CreateDirectory(data);
         foreach (string name in new[] { "Data", "Secret", "Settings", "Log", "Startup", "RecoveryState", "MonitorStatus", "OutageHistory" })
             typeof(AppPaths).GetField(name).SetValue(null, name == "Data" ? data : Path.Combine(data, name + ".json"));
         AppSettings.Save(new SettingsRecord { priorityMode = "Off", autoLogin = false, carrier = "auto", checkIntervalSeconds = 45 });
+        SchoolStore.Save(SchoolPresets.Usc());
         SeedOutages();
         if (Directory.Exists(AppPaths.Quality)) Directory.Delete(AppPaths.Quality, true);
         SeedQuality();
@@ -123,7 +158,7 @@ internal static class StylePreview
             SetField(w, "linkWireless", true);
             SetField(w, "lastWifi", SampleWifi(-52, "C8:9F:1A:B4:19:0C"));
             SetField(w, "wifiRoamCount", 1);
-            string[] pages = DashboardWindow.NavigationPages.Concat(new[] { DashboardWindow.ToolsPage }).ToArray();
+            string[] pages = DashboardWindow.NavigationPages.Concat(new[] { DashboardWindow.ToolsPage, DashboardWindow.SchoolPage }).ToArray();
             for (int p = 0; p < pages.Length; p++)
             {
                 string page = pages[p];
@@ -135,13 +170,18 @@ internal static class StylePreview
                     Invoke(w, "ApplyWifi");
                     var lines = Field<Label[]>(w, "recentLines");
                     string[] samples = { "13:02    认证掉线，已自动恢复", "13:01    检测到校园网认证失效", "11:41    网络正常", "08:15    已登录校园网", "08:15    自动保持在线已启动" };
-                    for (int i = 0; i < lines.Length; i++) { lines[i].Text = "●   " + samples[i]; lines[i].ForeColor = i == 1 ? Color.FromArgb(154, 95, 18) : SurfaceColor.Ink; }
+                    for (int i = 0; i < lines.Length; i++) { lines[i].Text = "●   " + samples[i]; lines[i].ForeColor = i == 1 ? SurfaceColor.Amber : SurfaceColor.Ink; }
                     Pump(900);
                     Invoke(w, "RefreshQualityCard", true); Invoke(w, "RefreshOutageCard", true); Pump(200);
                     Panel homeScroll = Field<Panel>(w, "home");
                     homeScroll.AutoScrollPosition = new Point(0, 2000); Pump(150);
                     Capture(w, Path.Combine(output, "page-1-scroll.png"));
                     homeScroll.AutoScrollPosition = Point.Empty; Pump(50);
+                }
+                if (page == DashboardWindow.NetCarePage)
+                {
+                    Capture(w, Path.Combine(output, "netcare-empty.png"));
+                    SeedDiagnosis(w); Pump(300);
                 }
                 if (page == DashboardWindow.GamePage)
                 {
@@ -172,7 +212,7 @@ internal static class StylePreview
                 string file = "page-" + (p + 1);
                 Capture(w, Path.Combine(output, file + ".png"));
                 Panel scroll = page == DashboardWindow.HomePage ? Field<Panel>(w, "home") : Field<Panel>(w, "otherPage");
-                if (page == DashboardWindow.CheckupPage || page == DashboardWindow.SettingsPage || page == DashboardWindow.GamePage)
+                if (page == DashboardWindow.CheckupPage || page == DashboardWindow.SettingsPage || page == DashboardWindow.GamePage || page == DashboardWindow.NetCarePage || page == DashboardWindow.SchoolPage)
                 {
                     scroll.AutoScrollPosition = new Point(0, 620); Pump(150);
                     Capture(w, Path.Combine(output, file + "-scroll.png"));
@@ -196,6 +236,22 @@ internal static class StylePreview
             }
             Page(w, DashboardWindow.HomePage); w.Size = UiScale.Sz(980, 660); Pump(400);
             Capture(w, Path.Combine(output, "home-narrow.png"));
+            w.Close();
+        }
+        // What somebody at another school sees: nothing chosen yet, then a pasted configuration.
+        File.Delete(SchoolStore.FilePath);
+        using (var w = new DashboardWindow(false))
+        {
+            w.StartPosition = FormStartPosition.Manual; w.Location = new Point(-20000, -20000); w.Size = UiScale.Sz(1280, 820); w.Show(); Pump(300);
+            Invoke(w, "SetStatus", "setup", "先选择你的学校", "可以自动识别，也可以粘贴同学分享的配置"); Pump(300);
+            Capture(w, Path.Combine(output, "first-run-home.png"));
+            Page(w, DashboardWindow.SchoolPage); Pump(300);
+            Capture(w, Path.Combine(output, "first-run-school.png"));
+            foreach (string system in new[] { SchoolSystems.Srun, SchoolSystems.DrCom, SchoolSystems.Ruijie, SchoolSystems.Custom, SchoolSystems.Manual })
+            {
+                Invoke(w, "LoadSchoolForm", new SchoolProfile { name = "示例大学", system = system, portal = "http://192.0.2.80", accountSuffix = system == SchoolSystems.DrCom ? "@cmcc" : null }); Pump(200);
+                Capture(w, Path.Combine(output, "school-" + system + ".png"));
+            }
             w.Close();
         }
 

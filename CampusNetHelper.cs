@@ -33,6 +33,9 @@ internal sealed class SavedCredential
 {
     public string username { get; set; }
     public string password { get; set; }
+    // The login address this password was saved for. Missing in files from before v0.14,
+    // which only knew one school.
+    public string portal { get; set; }
 }
 
 internal static class CredentialStore
@@ -50,8 +53,14 @@ internal static class CredentialStore
         try { encrypted = ProtectedData.Protect(clear, null, DataProtectionScope.CurrentUser); }
         finally { Array.Clear(clear, 0, clear.Length); }
         Directory.CreateDirectory(AppPaths.Data);
-        var record = new SavedCredential { username = username, password = Convert.ToBase64String(encrypted) };
+        var record = new SavedCredential { username = username, password = Convert.ToBase64String(encrypted), portal = SchoolStore.Current.AccountKey };
         AtomicFile.Write(AppPaths.Secret, new JavaScriptSerializer().Serialize(record));
+    }
+
+    // A password saved for one school's login page is never sent to another address.
+    public static bool BelongsTo(SavedCredential record, SchoolProfile school)
+    {
+        return record != null && String.Equals(record.portal ?? CampusPortalClient.DefaultOrigin, school.AccountKey ?? CampusPortalClient.DefaultOrigin, StringComparison.OrdinalIgnoreCase);
     }
 
     public static void SaveKeepingPassword(string username)
@@ -59,6 +68,8 @@ internal static class CredentialStore
         SavedCredential record = Read();
         if (record == null || String.IsNullOrEmpty(record.password))
             throw new InvalidOperationException("首次保存账号时请填写密码。");
+        if (!BelongsTo(record, SchoolStore.Current))
+            throw new InvalidOperationException("登录页地址换过了，请重新填写这个学校的密码。");
         if (!String.Equals(record.username, username, StringComparison.Ordinal))
             throw new InvalidOperationException("更换账号时请填写该账号的密码，不能沿用原账号密码。");
         record.username = username;
@@ -126,9 +137,19 @@ internal static class Program
             {
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                var window = new DashboardWindow();
-                window.RequestPage(page);
-                Application.Run(window);
+                // A new installation starts where it has to: choosing the school.
+                if (page == null && !SchoolStore.Configured) page = DashboardWindow.SchoolPage;
+                do
+                {
+                    string theme = null;
+                    try { theme = AppSettings.Load().theme; } catch { }
+                    UiTheme.Apply(UiTheme.Resolve(theme));
+                    var window = new DashboardWindow();
+                    window.RestorePlacement();
+                    window.RequestPage(page);
+                    Application.Run(window);
+                    page = DashboardWindow.TakeReopenPage();
+                } while (page != null);
             }
             finally { if (first) windowLock.ReleaseMutex(); }
         }

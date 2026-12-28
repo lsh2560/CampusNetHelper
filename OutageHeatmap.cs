@@ -15,7 +15,7 @@ internal sealed class OutageHeatmap : Control
     public OutageHeatmap()
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-        BackColor = Color.White;
+        BackColor = SurfaceColor.Card;
         axisFont = new Font(UiFont.Family, 8.5f);
     }
 
@@ -43,7 +43,7 @@ internal sealed class OutageHeatmap : Control
 
     internal static Color Shade(int count, int max)
     {
-        if (count <= 0 || max <= 0) return SurfaceColor.Pale;
+        if (count <= 0 || max <= 0) return SurfaceColor.Hover;
         // Even one drop must be clearly visible; the busiest cell is full amber.
         double t = 0.3 + 0.7 * Math.Min(1.0, count / (double)max);
         Color a = SurfaceColor.AmberTint, b = SurfaceColor.Amber;
@@ -136,7 +136,7 @@ internal sealed class QualityStrip : Control
     public QualityStrip()
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-        BackColor = Color.White;
+        BackColor = SurfaceColor.Card;
         axisFont = new Font(UiFont.Family, 8.5f);
         AccessibleRole = AccessibleRole.Chart;
         AccessibleName = "近 24 小时网络质量";
@@ -161,9 +161,9 @@ internal sealed class QualityStrip : Control
     {
         switch (level)
         {
-            case "good": return Color.FromArgb(120, 196, 160);
-            case "slow": return Color.FromArgb(232, 172, 86);
-            case "bad": return Color.FromArgb(214, 92, 80);
+            case "good": return SurfaceColor.QualityGood;
+            case "slow": return SurfaceColor.QualitySlow;
+            case "bad": return SurfaceColor.QualityBad;
             default: return SurfaceColor.Border;
         }
     }

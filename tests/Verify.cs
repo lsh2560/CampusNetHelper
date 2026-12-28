@@ -125,7 +125,7 @@ internal static class Verify
         OutageSummary spread = OutageSummary.From(list.Take(2), now);
         Expect(spread.Headline.Contains("没有明显"), "Two drops were presented as a pattern");
         Expect(OutageSummary.Duration(9) == "9 秒" && OutageSummary.Duration(185) == "3 分 05 秒" && OutageSummary.Duration(3720) == "1 小时 02 分" && OutageSummary.Duration(-1) == "—", "Duration text is wrong");
-        Expect(OutageHeatmap.Shade(0, 3) == SurfaceColor.Pale && OutageHeatmap.Shade(3, 3).ToArgb() == SurfaceColor.Amber.ToArgb(), "Heatmap shading is wrong");
+        Expect(OutageHeatmap.Shade(0, 3) == SurfaceColor.Hover && OutageHeatmap.Shade(3, 3).ToArgb() == SurfaceColor.Amber.ToArgb(), "Heatmap shading is wrong");
     }
 
     private static void VerifyUpdates()
@@ -349,6 +349,6 @@ internal static class Verify
         VerifyQuality(output);
         VerifyFixes();
         VerifyReport();
-        File.WriteAllText(Path.Combine(output, "verification.txt"), "PASS: window close keeps the monitor while keep-online is on; outage notices are not repeated.\r\nPASS: repair report (connection, checkup table, quality, drops; no MAC, BSSID tail only).\r\nPASS: one-click repair choice (Wi-Fi, renew IP elevated, login, proxy, monitoring; safe connection names only).\r\nPASS: network quality history (daily files, week retention, damaged lines) and its 24-hour slots and totals.\r\nPASS: command line (actions, page argument, status and login wording).\r\nPASS: update check (tag parsing, newer-only, no drafts or pre-releases, own release pages only, daily interval).\r\nPASS: outage history (one record per drop, sleep and crash handling, pruning) and its 4-week summary and heatmap.\r\nPASS:12 page/size layouts (4 pages x 3 widths), including scrolling; no horizontal overflow or clipped actions.\r\nPASS: credential reuse guard, original encrypted record preserved.\r\nPASS: Space key toggles switch once.\r\nPASS: fresh manual result overrides stale monitor status.\r\nPASS: bounded UTF-8 log tail and IP literal resolution.\r\nNo login, monitor or startup changes executed.\r\n");
+        File.WriteAllText(Path.Combine(output, "verification.txt"), "PASS: window close keeps the monitor while keep-online is on; outage notices are not repeated.\r\nPASS: repair report (connection, checkup table, quality, drops; no MAC, BSSID tail only).\r\nPASS: one-click repair choice (Wi-Fi, renew IP elevated, login, proxy, monitoring; safe connection names only).\r\nPASS: network quality history (daily files, week retention, damaged lines) and its 24-hour slots and totals.\r\nPASS: command line (actions, page argument, status and login wording).\r\nPASS: update check (tag parsing, newer-only, no drafts or pre-releases, own release pages only, daily interval).\r\nPASS: outage history (one record per drop, sleep and crash handling, pruning) and its 4-week summary and heatmap.\r\nPASS:15 page/size layouts (5 pages x 3 widths), including scrolling; no horizontal overflow or clipped actions.\r\nPASS: credential reuse guard, original encrypted record preserved.\r\nPASS: Space key toggles switch once.\r\nPASS: fresh manual result overrides stale monitor status.\r\nPASS: bounded UTF-8 log tail and IP literal resolution.\r\nNo login, monitor or startup changes executed.\r\n");
     }
 }

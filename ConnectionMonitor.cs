@@ -115,6 +115,7 @@ internal sealed class MonitorNotice
     public string Title;
     public string Text;
     public bool Warning;
+    public string Page;   // opened when the notification is clicked
 }
 
 // Turns recovery results into tray notifications. A drop that recovers at once is
@@ -152,6 +153,16 @@ internal sealed class OutageNotices
             limited ? "10 分钟内已尝试 3 次，先暂停，稍后自动再试。" : "自动认证没有成功，会继续重试。");
     }
 
+    // Schools where only a person can log in: one reminder per drop, no attempts.
+    public MonitorNotice Manual()
+    {
+        if (trouble) return null;
+        trouble = true;
+        MonitorNotice notice = Warn("校园网需要重新登录", "点这里打开稳连，再点“打开登录页”登录。");
+        notice.Page = "home";
+        return notice;
+    }
+
     public MonitorNotice Online()
     {
         bool recovered = trouble;
@@ -168,6 +179,9 @@ internal sealed class ConnectionMonitor
 {
     private readonly OutageNotices notices = new OutageNotices();
     private OutageHistory history;
+    private readonly NetCareWatch watch = new NetCareWatch();
+    private int looking;
+    private string noticePage;
     private readonly ConcurrentQueue<MonitorNotice> pendingNotices = new ConcurrentQueue<MonitorNotice>();
     private readonly EventWaitHandle windowClosedSignal = new EventWaitHandle(false, EventResetMode.AutoReset, RuntimeNames.Name("WindowClosed"));
     private readonly AutoResetEvent wake = new AutoResetEvent(false);
@@ -270,7 +284,7 @@ internal sealed class ConnectionMonitor
         try { if (File.Exists(AppPaths.IconFile)) icon = new Icon(AppPaths.IconFile); } catch { }
         var tray = new NotifyIcon { Text = "稳连 · 自动保持在线运行中", Icon = icon, ContextMenuStrip = menu, Visible = true };
         tray.DoubleClick += delegate { OpenWindow(); };
-        tray.BalloonTipClicked += delegate { OpenWindow(); };
+        tray.BalloonTipClicked += delegate { OpenWindow(monitor.noticePage == null ? "" : "--page " + monitor.noticePage); };
         return tray;
     }
 
@@ -314,7 +328,10 @@ internal sealed class ConnectionMonitor
                             if (monitor.windowClosedSignal.WaitOne(0)) monitor.Notify(FirstCloseNotice());
                             MonitorNotice notice;
                             if (monitor.pendingNotices.TryDequeue(out notice))
+                            {
+                                monitor.noticePage = notice.Page;
                                 tray.ShowBalloonTip(10000, notice.Title, notice.Text, notice.Warning ? ToolTipIcon.Warning : ToolTipIcon.Info);
+                            }
                         }
                         if (!started)
                         {
@@ -427,9 +444,33 @@ internal sealed class ConnectionMonitor
     }
 
     // Feeds the home page's 24-hour quality strip; kept on this machine only.
-    private static void RecordQuality(int gatewayMs, int portalMs, string state)
+    private void RecordQuality(int gatewayMs, int portalMs, string state)
     {
-        QualityHistory.Append(AppPaths.Quality, new QualitySample { Ticks = DateTime.UtcNow.Ticks, GatewayMs = gatewayMs, PortalMs = portalMs, State = state });
+        var sample = new QualitySample { Ticks = DateTime.UtcNow.Ticks, GatewayMs = gatewayMs, PortalMs = portalMs, State = state };
+        QualityHistory.Append(AppPaths.Quality, sample);
+        NetCareAlert alert = watch.Observe(sample);
+        if (alert != null) LookInto(alert);
+    }
+
+    // NetCare's own look at a sudden slowdown or repeated drops. Runs beside the monitor so
+    // recovery is never delayed, uses local rules only, and stays silent if all is well again.
+    private void LookInto(NetCareAlert alert)
+    {
+        try { if (AppSettings.Load().netcareWatch == false) return; } catch { return; }
+        if (Interlocked.CompareExchange(ref looking, 1, 0) != 0) return;
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            try
+            {
+                NetCareDiagnosis d = NetCareWatch.FirstLook(alert, new NetCareSources(), CancellationToken.None);
+                AppLog.Write("NetCare 主动检查：" + alert.Question + "；结果：" + (d == null ? "已恢复，不提醒" : d.Title));
+                if (d == null) return;
+                NetCareStore.Add(NetCareRecord.From(d, alert.Question, "auto", DateTime.UtcNow));
+                Notify(new MonitorNotice { Title = "NetCare：" + d.Title, Text = d.Advice + " 点这里看详情。", Warning = true, Page = "netcare" });
+            }
+            catch (Exception ex) { AppLog.Write("NetCare 主动检查没有完成：" + ex.GetType().Name); }
+            finally { Interlocked.Exchange(ref looking, 0); }
+        });
     }
 
     private void LogCondition(string value, string message)
@@ -441,6 +482,7 @@ internal sealed class ConnectionMonitor
     {
         bool initialStartupCheck = true;
         history = new OutageHistory(AppPaths.OutageHistory);
+        watch.Seed(QualityHistory.Load(AppPaths.Quality, DateTime.UtcNow.AddDays(-QualityHistory.KeepDays), DateTime.UtcNow));
         AppLog.Write("本机优先后台监控已启动");
         MonitorStatusStore.Publish("checking", "后台监控已启动", 0);
         try
@@ -613,6 +655,13 @@ internal sealed class ConnectionMonitor
         {
             LogCondition("cooldown", "自动恢复处于退避冷却期");
             nextCheck = cooldownUntil;
+            return;
+        }
+        if (!SchoolStore.Current.CanLogin)
+        {
+            LogCondition("manual-login", "校园网需要登录；当前学校设置为手动登录，已提醒你去登录页");
+            Notify(notices.Manual());
+            nextCheck = DateTime.UtcNow.AddSeconds(settings.checkIntervalSeconds ?? 45);
             return;
         }
         if (!File.Exists(AppPaths.Secret))

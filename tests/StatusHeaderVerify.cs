@@ -32,6 +32,7 @@ internal static class StatusHeaderVerify
     {
         string data = Path.Combine(output, "isolated-data"); Directory.CreateDirectory(data);
         foreach (string name in new[] { "Data", "Secret", "Settings", "Log", "Startup", "RecoveryState", "MonitorStatus", "OutageHistory" }) typeof(AppPaths).GetField(name).SetValue(null, name == "Data" ? data : Path.Combine(data, name + ".json"));
+        SchoolStore.Save(SchoolPresets.Usc());
         AppSettings.Save(new SettingsRecord { priorityMode = "Off", autoLogin = false }); byte[] settings = File.ReadAllBytes(AppPaths.Settings);
         Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
         string[][] states = {

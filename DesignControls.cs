@@ -6,29 +6,69 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-// One palette for every page. Neutral cool greys carry the structure; the
-// school blue is reserved for actions, selection and live download data.
+// One palette for every page, in a light and a dark version. Neutral cool greys carry
+// the structure; the accent is reserved for actions, selection and live download data.
+// Accent* are fills that carry white text; Blue* is the same hue used as text or icon,
+// which has to be lighter on a dark card.
 internal static class SurfaceColor
 {
-    internal static readonly Color Blue = Color.FromArgb(31, 91, 216);        // #1F5BD8 primary action
-    internal static readonly Color BlueHover = Color.FromArgb(26, 79, 192);   // #1A4FC0
-    internal static readonly Color BluePressed = Color.FromArgb(22, 63, 156); // #163F9C
-    internal static readonly Color BlueTint = Color.FromArgb(235, 241, 254);  // #EBF1FE selection wash
-    internal static readonly Color Green = Color.FromArgb(15, 123, 85);       // #0F7B55
-    internal static readonly Color GreenTint = Color.FromArgb(231, 245, 238);
-    internal static readonly Color Amber = Color.FromArgb(169, 98, 15);       // #A9620F
-    internal static readonly Color AmberTint = Color.FromArgb(255, 244, 229);
-    internal static readonly Color Red = Color.FromArgb(180, 35, 24);
-    internal static readonly Color Ink = Color.FromArgb(20, 32, 57);          // #142039
-    internal static readonly Color Muted = Color.FromArgb(91, 103, 125);      // #5B677D
-    internal static readonly Color Faint = Color.FromArgb(139, 149, 167);     // #8B95A7 axis text
-    internal static readonly Color Canvas = Color.FromArgb(243, 245, 249);    // #F3F5F9
-    internal static readonly Color Pale = Color.FromArgb(246, 248, 251);      // #F6F8FB inner wells
-    internal static readonly Color Border = Color.FromArgb(228, 232, 239);    // #E4E8EF hairline
-    internal static readonly Color Control = Color.FromArgb(217, 223, 232);   // #D9DFE8 field / button edge
-    internal static readonly Color ControlHover = Color.FromArgb(190, 199, 214);
-    internal static readonly Color Disabled = Color.FromArgb(242, 244, 247);
-    internal static readonly Color DisabledText = Color.FromArgb(154, 163, 178);
+    internal static bool Dark { get; private set; }
+    internal static Color Accent, AccentHover, AccentPressed, Blue, BlueHover, BluePressed, BlueTint, BlueTintPressed;
+    internal static Color Green, GreenTint, Amber, AmberTint, Red;
+    internal static Color Ink, Muted, Faint, NavText, Canvas, Card, Pale, Hover, Press, Border, Control, ControlHover, Disabled, DisabledText;
+    internal static Color QualityGood, QualitySlow, QualityBad, Selection, Shadow;
+
+    static SurfaceColor() { Apply(false); }
+
+    // Colours are read when a control is built, so a change needs a new window.
+    internal static void Apply(bool dark)
+    {
+        Dark = dark;
+        Accent = Pick(0x2B5CE6, 0x3B6BF5); AccentHover = Pick(0x224DCB, 0x4F7CF8); AccentPressed = Pick(0x1B3EA6, 0x2D58D6);
+        Blue = Pick(0x2B5CE6, 0x8AB0FF); BlueHover = Pick(0x224DCB, 0xA6C3FF); BluePressed = Pick(0x1B3EA6, 0xC3D6FF);
+        BlueTint = Pick(0xEAF0FF, 0x1F2D4F); BlueTintPressed = Pick(0xD9E4FD, 0x2A3C68);
+        Green = Pick(0x0F7B55, 0x4FCB93); GreenTint = Pick(0xE6F5EE, 0x15332A);
+        Amber = Pick(0x9A5F12, 0xF0B45C); AmberTint = Pick(0xFFF4E3, 0x3A2E18); Red = Pick(0xB42318, 0xFF8D7E);
+        Ink = Pick(0x141C30, 0xEAEEF7); Muted = Pick(0x586377, 0xA4AEC3); Faint = Pick(0x868FA2, 0x7F899F); NavText = Pick(0x3A465C, 0xC2CADB);
+        Canvas = Pick(0xF4F6FA, 0x0F131B); Card = Pick(0xFFFFFF, 0x181E29); Pale = Pick(0xF6F8FC, 0x1F2633); Hover = Pick(0xF1F4F9, 0x232B3A); Press = Pick(0xE7ECF4, 0x2C3548);
+        Border = Pick(0xE7EBF2, 0x2A3241); Control = Pick(0xD6DDE8, 0x3A4457); ControlHover = Pick(0xB9C3D4, 0x55627A); Disabled = Pick(0xF2F4F8, 0x1C2330); DisabledText = Pick(0x99A2B3, 0x667086);
+        QualityGood = Pick(0x74C49C, 0x3E9E76); QualitySlow = Pick(0xE8AC56, 0xD0963F); QualityBad = Pick(0xD65C50, 0xE0695C);
+        Selection = Pick(0xD2E0FB, 0x35508C); Shadow = Pick(0x101C36, 0x000000);
+    }
+
+    private static Color Pick(int light, int dark) { return Color.FromArgb(unchecked((int)0xFF000000) | (Dark ? dark : light)); }
+    internal static bool IsAccent(Color color) { int v = color.ToArgb(); return v == Accent.ToArgb() || v == Blue.ToArgb(); }
+}
+
+internal static class UiTheme
+{
+    // "auto" follows Windows; anything unknown is treated the same way.
+    internal static bool Resolve(string theme)
+    {
+        if (theme == "dark") return true;
+        if (theme == "light") return false;
+        try
+        {
+            object value = Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1);
+            return value is int && (int)value == 0;
+        }
+        catch { return false; }
+    }
+
+    internal static void Apply(bool dark)
+    {
+        SurfaceColor.Apply(dark);
+        AppUiTheme.Refresh();
+        try { SetPreferredAppMode(dark ? 2 : 0); } catch { /* Windows before 1903: light scrollbars. */ }
+    }
+
+    // Native scrollbars follow the page.
+    internal static void DarkenScrollbars(Control control)
+    {
+        if (SurfaceColor.Dark && control.IsHandleCreated) try { SetWindowTheme(control.Handle, "DarkMode_Explorer", null); } catch { }
+    }
+    [DllImport("uxtheme.dll", EntryPoint = "#135")] private static extern int SetPreferredAppMode(int mode);
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] private static extern int SetWindowTheme(IntPtr window, string app, string ids);
 }
 
 internal static class UiFont
@@ -74,26 +114,58 @@ internal static class UiSurface
             var surface = parent as SurfacePanel; if (surface != null) return surface.Fill;
             if (parent.BackColor.A == 255) return parent.BackColor;
         }
-        return Color.White;
+        return SurfaceColor.Card;
+    }
+
+    internal static CardPanel GradientCard(Control control, out Point offset)
+    {
+        offset = Point.Empty;
+        for (Control c = control; c != null && c.Parent != null; c = c.Parent)
+        {
+            offset.Offset(c.Left, c.Top);
+            var card = c.Parent as CardPanel;
+            if (card != null) return card.Gradient == null ? null : card;
+            if (c.Parent.BackColor.A == 255) return null;
+        }
+        return null;
+    }
+
+    // Fills a control with what is really behind it, including the status card's gradient.
+    internal static void PaintBehind(Graphics g, Control control)
+    {
+        Point offset;
+        CardPanel card = GradientCard(control, out offset);
+        if (card == null) { using (var brush = new SolidBrush(Behind(control))) g.FillRectangle(brush, control.ClientRectangle); return; }
+        var state = g.Save();
+        g.TranslateTransform(-offset.X, -offset.Y);
+        card.DrawPicture(g, new Rectangle(offset, control.Size));
+        g.Restore(state);
     }
 
     // Soft two-layer elevation, painted by the page beneath each card so the
     // blur can extend past the card's own bounds.
+    // The part that is really going to be used. ClipRectangle is the whole control when a
+    // page is drawn in memory, although only a narrow strip of it may be wanted.
+    internal static Rectangle Needed(PaintEventArgs e)
+    {
+        Rectangle area = Rectangle.Ceiling(e.Graphics.VisibleClipBounds); area.Inflate(1, 1); area.Intersect(e.ClipRectangle);
+        return area;
+    }
+
     internal static void AttachCardShadows(Control host)
     {
         host.Paint += delegate(object sender, PaintEventArgs e)
         {
-            var g = e.Graphics; var state = g.Save();
+            var g = e.Graphics; var state = g.Save(); Rectangle needed = Needed(e);
             try
             {
-                g.SmoothingMode = SmoothingMode.AntiAlias;
                 foreach (Control child in host.Controls)
                 {
                     var card = child as CardPanel;
                     if (card == null || !card.Visible || !card.Elevated || card.Width < 8 || card.Height < 8) continue;
                     Rectangle r = card.Bounds;
-                    if (!Rectangle.Inflate(r, UiScale.Px(12), UiScale.Px(14)).IntersectsWith(e.ClipRectangle)) continue;
-                    DrawElevation(g, r, card.Radius);
+                    if (!Rectangle.Inflate(r, UiScale.Px(12), UiScale.Px(14)).IntersectsWith(needed)) continue;
+                    CardSkin.Get(card.Radius, card.Fill, card.Stroke, host.BackColor.A == 255 ? host.BackColor : SurfaceColor.Canvas).DrawShadow(g, r, needed);
                 }
             }
             finally { g.Restore(state); }
@@ -109,14 +181,14 @@ internal static class UiSurface
         {
             var layer = new Rectangle(r.X - spread[i] / 2, r.Y + spread[i] / 2, r.Width + spread[i] - 1, r.Height + spread[i] / 2 - 1);
             using (var path = CardPanel.MakePath(layer, radius + spread[i] / 2))
-            using (var brush = new SolidBrush(Color.FromArgb(alpha[i], 16, 28, 54))) g.FillPath(brush, path);
+            using (var brush = new SolidBrush(Color.FromArgb(SurfaceColor.Dark ? alpha[i] * 4 : alpha[i], SurfaceColor.Shadow))) g.FillPath(brush, path);
         }
         using (var key = CardPanel.MakePath(new Rectangle(r.X, r.Y + 1, r.Width - 1, r.Height - 1), radius))
-        using (var brush = new SolidBrush(Color.FromArgb(14, 16, 28, 54))) g.FillPath(brush, key);
+        using (var brush = new SolidBrush(Color.FromArgb(SurfaceColor.Dark ? 60 : 14, SurfaceColor.Shadow))) g.FillPath(brush, key);
     }
 }
 
-internal enum UiSymbol { None, Home, Pulse, User, Cloud, Tools, Settings, Info, Check, Down, Up, Clock, Laptop, Chart, File, Wrench, Play, Link, Globe, Speed, Copy, Stop, Wifi, List, Bulb, Refresh, External, Router, Shield, Game }
+internal enum UiSymbol { None, Home, Pulse, User, Cloud, Tools, Settings, Info, Check, Down, Up, Clock, Laptop, Chart, File, Wrench, Play, Link, Globe, Speed, Copy, Stop, Wifi, List, Bulb, Refresh, External, Router, Shield, Game, School, Theme, Spark }
 
 internal static class UiSymbols
 {
@@ -198,6 +270,14 @@ internal static class UiSymbols
                         using (var body = CardPanel.MakePath(new Rectangle(2, 7, 20, 12), 6)) graphics.DrawPath(p, body);
                         graphics.DrawLine(p, 5, 13, 10, 13); graphics.DrawLine(p, 7.5F, 10.5F, 7.5F, 15.5F);
                         graphics.FillEllipse(b, 14.5F, 10.5F, 2.5F, 2.5F); graphics.FillEllipse(b, 17, 13.5F, 2.5F, 2.5F); break;
+                    case UiSymbol.School:
+                        graphics.DrawPolygon(p, new[] { new PointF(12, 4), new PointF(22.5F, 9.5F), new PointF(12, 15), new PointF(1.5F, 9.5F) });
+                        graphics.DrawLines(p, new[] { new PointF(6, 12.5F), new PointF(6, 17.5F), new PointF(12, 20.5F), new PointF(18, 17.5F), new PointF(18, 12.5F) }); graphics.DrawLine(p, 22, 10, 22, 16); break;
+                    case UiSymbol.Theme:
+                        graphics.DrawEllipse(p, 3, 3, 18, 18); graphics.FillPie(b, 5F, 5F, 14F, 14F, -90, 180); break;
+                    case UiSymbol.Spark:
+                        graphics.FillPolygon(b, new[] { new PointF(10, 2), new PointF(12.4F, 8.6F), new PointF(19, 11), new PointF(12.4F, 13.4F), new PointF(10, 20), new PointF(7.6F, 13.4F), new PointF(1, 11), new PointF(7.6F, 8.6F) });
+                        graphics.FillPolygon(b, new[] { new PointF(19, 14.5F), new PointF(20.1F, 17.4F), new PointF(23, 18.5F), new PointF(20.1F, 19.6F), new PointF(19, 22.5F), new PointF(17.9F, 19.6F), new PointF(15, 18.5F), new PointF(17.9F, 17.4F) }); break;
                     case UiSymbol.Shield:
                         graphics.DrawLines(p, new[] { new PointF(12, 2), new PointF(21, 6), new PointF(19, 16), new PointF(12, 22), new PointF(5, 16), new PointF(3, 6), new PointF(12, 2) }); break;
                 }
@@ -211,6 +291,7 @@ internal sealed class UiIcon : Control
 {
     internal UiSymbol Symbol;
     internal bool Disc = true;
+    internal bool Solid;     // the brand mark: a filled tile with a white glyph
     internal Color Tint = SurfaceColor.Blue;
     internal UiIcon() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor, true); BackColor = Color.Transparent; TabStop = false; }
     protected override void OnPaint(PaintEventArgs e)
@@ -220,8 +301,11 @@ internal sealed class UiIcon : Control
         if (Disc)
             using (var path = CardPanel.MakePath(new Rectangle(0, 0, Width - 1, Height - 1), Math.Max(4, (int)(Width * .28F))))
             using (var brush = new SolidBrush(Color.FromArgb(22, Tint))) e.Graphics.FillPath(brush, path);
+        if (Solid)
+            using (var path = CardPanel.MakePath(new Rectangle(0, 0, Width - 1, Height - 1), Math.Max(4, (int)(Width * .28F))))
+            using (var brush = new LinearGradientBrush(new Rectangle(-1, -1, Width + 2, Height + 2), Color.FromArgb(74, 128, 255), Color.FromArgb(35, 74, 206), 50F)) e.Graphics.FillPath(brush, path);
         float inset = Disc ? Width * .25F : 1;
-        UiSymbols.Draw(e.Graphics, Symbol, new RectangleF(inset, inset, Width - 2 * inset, Height - 2 * inset), Tint);
+        UiSymbols.Draw(e.Graphics, Symbol, new RectangleF(inset, inset, Width - 2 * inset, Height - 2 * inset), Solid ? Color.White : Tint);
     }
 }
 
@@ -245,10 +329,13 @@ internal sealed class StatusEmblem : Label
     }
     protected override void OnPaintBackground(PaintEventArgs e)
     {
-        using (var brush = new SolidBrush(UiSurface.Behind(this))) e.Graphics.FillRectangle(brush, ClientRectangle);
+        UiSurface.PaintBehind(e.Graphics, this);
     }
     protected override void OnPaint(PaintEventArgs e)
     {
+        Point offset;
+        CardPanel card = UiSurface.GradientCard(this, out offset);
+        if (card != null) { PaintOnGradient(e.Graphics, card.Gradient[0]); return; }
         bool good = Text == "✓";
         Color color = good ? SurfaceColor.Green : ForeColor;
         var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -269,6 +356,22 @@ internal sealed class StatusEmblem : Label
         UiSymbols.Draw(g, good ? UiSymbol.Check : Text == "!" ? UiSymbol.Info : UiSymbol.Refresh,
             new RectangleF(face.X + (face.Width - glyph) / 2F, face.Y + (face.Height - glyph) / 2F, glyph, glyph), Color.White);
     }
+    // On the coloured status card the badge is white and the mark takes the card's colour.
+    private void PaintOnGradient(Graphics g, Color tone)
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        float size = Math.Min(Width, Height) - 1;
+        var outer = new RectangleF((Width - size) / 2F, (Height - size) / 2F, size, size);
+        using (var halo = new SolidBrush(Color.FromArgb(46, Color.White))) g.FillEllipse(halo, outer);
+        var face = RectangleF.Inflate(outer, -size * .15F, -size * .15F);
+        double v = pulse == null ? 1 : pulse.Value;
+        if (v < 1)
+            using (var ring = new Pen(Color.FromArgb((int)(150 * (1 - v)), Color.White), 2F)) g.DrawEllipse(ring, RectangleF.Inflate(face, (float)(size * .14F * v), (float)(size * .14F * v)));
+        g.FillEllipse(Brushes.White, face);
+        float glyph = face.Width * .5F;
+        UiSymbols.Draw(g, Text == "✓" ? UiSymbol.Check : Text == "!" ? UiSymbol.Info : UiSymbol.Refresh,
+            new RectangleF(face.X + (face.Width - glyph) / 2F, face.Y + (face.Height - glyph) / 2F, glyph, glyph), tone);
+    }
     protected override void Dispose(bool disposing) { if (disposing && pulse != null) pulse.Dispose(); base.Dispose(disposing); }
 }
 
@@ -276,7 +379,8 @@ internal sealed class SurfacePanel : BufferedPanel
 {
     internal Color Fill = SurfaceColor.Pale;
     internal Color Edge = SurfaceColor.Border;
-    internal int Radius = 8;
+    internal int Radius = 10;
+    internal SurfacePanel() { SetStyle(ControlStyles.SupportsTransparentBackColor, true); }
     protected override void OnPaint(PaintEventArgs e)
     {
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
@@ -320,6 +424,75 @@ internal sealed class StatePill : Label
     }
 }
 
+// Which school this copy is set up for; opens the school page.
+internal sealed class SchoolChip : Control
+{
+    private bool hot;
+    internal string Title = "", Detail = "";
+    internal bool Ready, Compact;
+    internal SchoolChip()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+        Cursor = Cursors.Hand; TabStop = true; AccessibleRole = AccessibleRole.PushButton;
+    }
+    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hot = true; Invalidate(); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hot = false; Invalidate(); }
+    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+    protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+    protected override void OnKeyDown(KeyEventArgs e) { base.OnKeyDown(e); if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) { e.Handled = true; OnClick(EventArgs.Empty); } }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics; UiSurface.PaintBehind(g, this); g.SmoothingMode = SmoothingMode.AntiAlias;
+        using (var path = CardPanel.MakePath(new Rectangle(0, 0, Width - 1, Height - 1), UiScale.Px(12)))
+        using (var brush = new SolidBrush(hot ? SurfaceColor.Hover : SurfaceColor.Card)) using (var pen = new Pen(Focused && ShowFocusCues ? SurfaceColor.Blue : SurfaceColor.Border)) { g.FillPath(brush, path); g.DrawPath(pen, path); }
+        Color tint = Ready ? SurfaceColor.Blue : SurfaceColor.Amber;
+        int plate = UiScale.Px(34), left = Compact ? (Width - plate) / 2 : UiScale.Px(11), top = (Height - plate) / 2;
+        using (var path = CardPanel.MakePath(new Rectangle(left, top, plate, plate), UiScale.Px(10))) using (var brush = new SolidBrush(Color.FromArgb(26, tint))) g.FillPath(brush, path);
+        float icon = UiScale.Px(18F);
+        UiSymbols.Draw(g, UiSymbol.School, new RectangleF(left + (plate - icon) / 2F, top + (plate - icon) / 2F, icon, icon), tint);
+        if (Compact) return;
+        int text = left + plate + UiScale.Px(11), width = Math.Max(1, Width - text - UiScale.Px(24));
+        var flags = TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
+        using (var bold = new Font(UiFont.Family, 10f, FontStyle.Bold)) using (var small = new Font(UiFont.Family, 8.5f))
+        {
+            int first = TextRenderer.MeasureText(g, "校", bold, Size.Empty, flags).Height, second = TextRenderer.MeasureText(g, "校", small, Size.Empty, flags).Height;
+            int y = (Height - first - second - UiScale.Px(2)) / 2;
+            TextRenderer.DrawText(g, Title, bold, new Rectangle(text, y, width, first), SurfaceColor.Ink, flags);
+            TextRenderer.DrawText(g, Detail, small, new Rectangle(text, y + first + UiScale.Px(2), width, second), Ready ? SurfaceColor.Muted : SurfaceColor.Amber, flags);
+        }
+        using (var pen = new Pen(SurfaceColor.Faint, UiScale.Stroke(1.5F)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+        {
+            float k = UiScale.Factor, x = Width - UiScale.Px(17F), y = Height / 2F;
+            g.DrawLines(pen, new[] { new PointF(x - 2 * k, y - 4 * k), new PointF(x + 2 * k, y), new PointF(x - 2 * k, y + 4 * k) });
+        }
+    }
+}
+
+// A borderless icon button for the window's small chores.
+internal sealed class IconButton : Control
+{
+    private bool hot;
+    internal UiSymbol Symbol;
+    internal IconButton()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.Selectable, true);
+        Cursor = Cursors.Hand; TabStop = true; AccessibleRole = AccessibleRole.PushButton;
+    }
+    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hot = true; Invalidate(); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hot = false; Invalidate(); }
+    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+    protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+    protected override void OnKeyDown(KeyEventArgs e) { base.OnKeyDown(e); if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) { e.Handled = true; OnClick(EventArgs.Empty); } }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics; UiSurface.PaintBehind(g, this); g.SmoothingMode = SmoothingMode.AntiAlias;
+        if (hot || Focused && ShowFocusCues)
+            using (var path = CardPanel.MakePath(new Rectangle(0, 0, Width - 1, Height - 1), UiScale.Px(8))) using (var brush = new SolidBrush(SurfaceColor.Press)) g.FillPath(brush, path);
+        float size = UiScale.Px(17F);
+        UiSymbols.Draw(g, Symbol, new RectangleF((Width - size) / 2F, (Height - size) / 2F, size, size), hot ? SurfaceColor.Ink : SurfaceColor.Muted);
+    }
+}
+
 internal sealed class TimelineLabel : Label
 {
     protected override void OnPaint(PaintEventArgs e)
@@ -350,6 +523,7 @@ internal sealed class MetricValueLabel : Label
 {
     private Font unitFont, textFont;
     private float unitSize;
+    internal Color UnitColor = SurfaceColor.Muted;
     protected override void OnPaint(PaintEventArgs e)
     {
         string value = Text.Replace("延迟", "").TrimStart('↓', '↑', ' ').Trim();
@@ -377,7 +551,7 @@ internal sealed class MetricValueLabel : Label
         int baselineShift = (int)Math.Round(Font.Height * .28F);
         int gap = UiScale.Px(4);
         TextRenderer.DrawText(e.Graphics, unit, unitFont, new Rectangle(numberSize.Width + gap, baselineShift, Math.Max(0, Width - numberSize.Width - gap), Height - baselineShift),
-            SurfaceColor.Muted, flags | TextFormatFlags.EndEllipsis);
+            UnitColor, flags | TextFormatFlags.EndEllipsis);
     }
     protected override void Dispose(bool disposing)
     {
@@ -413,7 +587,7 @@ internal sealed class QualityValueLabel : Label
 internal sealed class ConnectionRoute : Control
 {
     internal bool Verified;
-    internal ConnectionRoute() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true); BackColor = Color.White; TabStop = false; }
+    internal ConnectionRoute() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true); BackColor = SurfaceColor.Card; TabStop = false; }
     protected override void OnPaint(PaintEventArgs e)
     {
         int size = Math.Min(UiScale.Px(34), Height - UiScale.Px(4)); float y = (Height - size) / 2F;
@@ -460,7 +634,7 @@ internal sealed class UiCombo : ComboBox
     {
         DropDownStyle = ComboBoxStyle.DropDownList; DrawMode = DrawMode.OwnerDrawFixed;
         ItemHeight = UiScale.Px(26); MaxDropDownItems = 10; IntegralHeight = false;
-        Font = new Font(UiFont.Family, 10f); ForeColor = SurfaceColor.Ink; BackColor = Color.White;
+        Font = new Font(UiFont.Family, 10f); ForeColor = SurfaceColor.Ink; BackColor = SurfaceColor.Card;
         Cursor = Cursors.Hand;
     }
     protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hot = true; Invalidate(); }
@@ -469,14 +643,21 @@ internal sealed class UiCombo : ComboBox
     protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
     protected override void OnDropDown(EventArgs e) { base.OnDropDown(e); Invalidate(); }
     protected override void OnDropDownClosed(EventArgs e) { base.OnDropDownClosed(e); Invalidate(); }
-    protected override void OnSelectedIndexChanged(EventArgs e) { base.OnSelectedIndexChanged(e); Invalidate(); }
+    // The choice shows at once, before anything that follows from it is worked out.
+    protected override void OnSelectedIndexChanged(EventArgs e) { Invalidate(); Update(); PagePicture.Forget(); base.OnSelectedIndexChanged(e); }
     protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); Invalidate(); }
     protected override void OnDrawItem(DrawItemEventArgs e)
     {
+        // Windows asks for the closed face on its own at times, outside of painting.
+        // It gets the whole face; half of it would be visible as a blink.
+        if ((e.State & DrawItemState.ComboBoxEdit) != 0)
+        {
+            using (BufferedGraphics buffer = BufferedGraphicsManager.Current.Allocate(e.Graphics, ClientRectangle)) { PaintFace(buffer.Graphics); buffer.Render(e.Graphics); }
+            return;
+        }
         if (e.Index < 0 || e.Index >= Items.Count) return;
-        bool edit = (e.State & DrawItemState.ComboBoxEdit) != 0;
-        bool selected = !edit && (e.State & DrawItemState.Selected) != 0;
-        using (var back = new SolidBrush(selected ? SurfaceColor.BlueTint : Color.White)) e.Graphics.FillRectangle(back, e.Bounds);
+        bool selected = (e.State & DrawItemState.Selected) != 0;
+        using (var back = new SolidBrush(selected ? SurfaceColor.BlueTint : SurfaceColor.Card)) e.Graphics.FillRectangle(back, e.Bounds);
         bool current = e.Index == SelectedIndex;
         TextRenderer.DrawText(e.Graphics, GetItemText(Items[e.Index]), Font,
             new Rectangle(e.Bounds.X + UiScale.Px(12), e.Bounds.Y, Math.Max(1, e.Bounds.Width - UiScale.Px(20)), e.Bounds.Height),
@@ -485,7 +666,8 @@ internal sealed class UiCombo : ComboBox
     }
     protected override void WndProc(ref Message m)
     {
-        const int WM_PAINT = 0x000F, WM_PRINTCLIENT = 0x0318;
+        const int WM_PAINT = 0x000F, WM_PRINTCLIENT = 0x0318, WM_ERASEBKGND = 0x0014;
+        if (m.Msg == WM_ERASEBKGND) { m.Result = new IntPtr(1); return; }
         if (m.Msg == WM_PAINT || m.Msg == WM_PRINTCLIENT)
         {
             if (m.WParam != IntPtr.Zero)
@@ -513,7 +695,7 @@ internal sealed class UiCombo : ComboBox
         using (var behind = new SolidBrush(UiSurface.Behind(this))) g.FillRectangle(behind, ClientRectangle);
         var face = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
         bool open = DroppedDown, focus = Focused;
-        Color fill = !Enabled ? SurfaceColor.Disabled : hot && !open ? Color.FromArgb(250, 251, 253) : Color.White;
+        Color fill = !Enabled ? SurfaceColor.Disabled : hot && !open ? SurfaceColor.Hover : SurfaceColor.Card;
         Color edge = !Enabled ? SurfaceColor.Border : open || focus ? SurfaceColor.Blue : hot ? SurfaceColor.ControlHover : SurfaceColor.Control;
         using (var path = CardPanel.MakePath(face, UiScale.Px(7)))
         using (var brush = new SolidBrush(fill)) using (var pen = new Pen(edge)) { g.FillPath(brush, path); g.DrawPath(pen, path); }
@@ -566,8 +748,8 @@ internal sealed class UiCheck : CheckBox
         float k = UiScale.Factor;
         int box = UiScale.Px(18); int y = (Height - box) / 2;
         var r = new Rectangle(1, y, box, box);
-        Color accent = Enabled ? SurfaceColor.Blue : SurfaceColor.DisabledText;
-        Color fill = UiMotion.Mix(Enabled ? Color.White : SurfaceColor.Disabled, accent, v);
+        Color accent = Enabled ? SurfaceColor.Accent : SurfaceColor.DisabledText;
+        Color fill = UiMotion.Mix(Enabled ? SurfaceColor.Card : SurfaceColor.Disabled, accent, v);
         Color edge = v > .5 ? accent : hot && Enabled ? SurfaceColor.Muted : SurfaceColor.ControlHover;
         using (var path = CardPanel.MakePath(r, UiScale.Px(5))) using (var brush = new SolidBrush(fill)) using (var pen = new Pen(edge, UiScale.Stroke(1.2F)))
         { g.FillPath(brush, path); g.DrawPath(pen, path); }
@@ -599,7 +781,7 @@ internal sealed class UiProgress : ProgressBar
         double ratio = Maximum <= Minimum ? 0 : (Value - Minimum) / (double)(Maximum - Minimum);
         int width = (int)Math.Round(track.Width * Math.Max(0, Math.Min(1, ratio)));
         if (width >= h)
-            using (var path = CardPanel.MakePath(new Rectangle(track.X, track.Y, width, h), h / 2)) using (var brush = new SolidBrush(SurfaceColor.Blue)) g.FillPath(brush, path);
+            using (var path = CardPanel.MakePath(new Rectangle(track.X, track.Y, width, h), h / 2)) using (var brush = new SolidBrush(SurfaceColor.Accent)) g.FillPath(brush, path);
     }
 }
 
@@ -663,7 +845,7 @@ internal sealed class UiLink : Label
             var pill = new Rectangle(Math.Max(0, textLeft - inset), 1, Math.Min(Width - 1, size.Width + 2 * inset), Math.Max(1, Height - 3));
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             using (var path = CardPanel.MakePath(pill, UiScale.Px(6)))
-            using (var brush = new SolidBrush(down ? Color.FromArgb(218, 229, 252) : SurfaceColor.BlueTint)) e.Graphics.FillPath(brush, path);
+            using (var brush = new SolidBrush(down ? SurfaceColor.BlueTintPressed : SurfaceColor.BlueTint)) e.Graphics.FillPath(brush, path);
         }
         TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(textLeft, 0, Math.Max(1, Width - textLeft), Height), hot ? SurfaceColor.BluePressed : ForeColor, flags);
     }

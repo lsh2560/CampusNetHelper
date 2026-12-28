@@ -29,6 +29,27 @@ jobs:
         shell: powershell
         run: .\tests\Verify-Portal.ps1
 
+      - name: NetCare 检查（假工具、假模型，不连外网）
+        shell: powershell
+        run: |
+          .\tests\Build-NetCareEval.ps1 -Test NetCareVerify
+          .\tests\output\NetCareVerify.exe .\tests\output
+          if ($LASTEXITCODE -ne 0) { throw 'NetCare verification failed' }
+
+      - name: 多校登录检查（本机模拟服务器，不连任何学校）
+        shell: powershell
+        run: |
+          .\tests\Build-NetCareEval.ps1 -Test SchoolVerify
+          .\tests\output\SchoolVerify.exe .\tests\output
+          if ($LASTEXITCODE -ne 0) { throw 'School verification failed' }
+
+      - name: 滚动和切换页面检查
+        shell: powershell
+        run: |
+          .\tests\Build-NetCareEval.ps1 -Test SmoothVerify
+          .\tests\output\SmoothVerify.exe .\tests\output
+          if ($LASTEXITCODE -ne 0) { throw 'Smoothness verification failed' }
+
       - name: 生成安装包
         shell: powershell
         run: .\Release-Package.ps1 -Destination "$env:RUNNER_TEMP\CampusNetHelper-Setup.exe"

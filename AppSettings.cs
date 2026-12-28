@@ -18,6 +18,11 @@ internal sealed class SettingsRecord
     public bool reduceAnimations { get; set; }
     // null (older settings files) means on: one GitHub request a day, nothing uploaded.
     public bool? updateCheck { get; set; }
+    // NetCare: the cloud model is off until the user turns it on; the local background look is on.
+    public bool netcareCloud { get; set; }
+    public bool? netcareWatch { get; set; }
+    // "auto" (follow Windows), "light" or "dark".
+    public string theme { get; set; }
 }
 
 internal static class AppSettings

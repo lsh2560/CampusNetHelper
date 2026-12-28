@@ -112,7 +112,7 @@ internal sealed class SpeedWaveChart : Control
 
     public SpeedWaveChart()
     {
-        BackColor = Color.White;
+        BackColor = SurfaceColor.Card;
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
         for (int i = 0; i < Count; i++) { download.Enqueue(0); upload.Enqueue(0); }
     }
@@ -152,7 +152,7 @@ internal sealed class SpeedWaveChart : Control
         Graphics graphics = e.Graphics;
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
         Rectangle bounds = new Rectangle(5, 7, Math.Max(10, Width - 10), Math.Max(10, Height - 14));
-        using (var gridPen = new Pen(Color.FromArgb(234, 239, 245), 1))
+        using (var gridPen = new Pen(SurfaceColor.Border, 1))
             for (int i = 0; i <= 3; i++)
             {
                 int y = bounds.Top + i * bounds.Height / 3;
@@ -161,7 +161,7 @@ internal sealed class SpeedWaveChart : Control
         double[] down = download.ToArray();
         double[] up = upload.ToArray();
         double scale = Math.Max(1024, Math.Max(down.Max(), up.Max()) * 1.15);
-        DrawWave(graphics, bounds, down, scale, Color.FromArgb(42, 111, 202));
+        DrawWave(graphics, bounds, down, scale, SurfaceColor.Blue);
         DrawWave(graphics, bounds, up, scale, Color.FromArgb(17, 182, 188));
     }
 }

@@ -31,6 +31,7 @@ internal static class AntdComponentsVerify
         string folder = Path.GetFullPath(args[0]); Directory.CreateDirectory(folder);
         foreach (string field in new[] { "Data", "Secret", "Log", "Settings", "RecoveryState", "MonitorStatus", "OutageHistory", "Startup" })
             typeof(AppPaths).GetField(field).SetValue(null, field == "Data" ? folder : Path.Combine(folder, field + ".json"));
+        SchoolStore.Save(SchoolPresets.Usc());
         AppSettings.Save(new SettingsRecord { autoLogin = false, priorityMode = "Off", minimizeToTray = false });
         byte[] settings = File.ReadAllBytes(AppPaths.Settings);
         Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
@@ -83,11 +84,11 @@ internal static class AntdComponentsVerify
                 Assert(clicks == 2, "a stale accessible object cannot activate a disposed button");
             }
             var menu = (AntdUI.Menu)Get(window, "navigation");
-            Assert(menu.Items.Count == 4 && menu.Items.All(i => i.Visible), "four AntdUI navigation items are present");
-            menu.SelectIndex(3, false); Pump();
+            Assert(menu.Items.Count == 5 && menu.Items.All(i => i.Visible), "five AntdUI navigation items are present");
+            menu.SelectIndex(4, false); Pump();
             Assert((string)Get(window, "currentPage") == DashboardWindow.SettingsPage, "AntdUI navigation dispatches to the requested page without recursion");
             Call(window, "ShowPage", DashboardWindow.ToolsPage); Pump();
-            Assert((string)Get(window, "currentPage") == DashboardWindow.ToolsPage && menu.Items[3].Select && !menu.Items[0].Select, "advanced tools open from Settings and keep Settings selected");
+            Assert((string)Get(window, "currentPage") == DashboardWindow.ToolsPage && menu.Items[4].Select && !menu.Items[0].Select, "advanced tools open from Settings and keep Settings selected");
             var view = (SpeedupView)Get(window, "speedup");
             var tabs = (AntdUI.Tabs)Get(view, "tabs");
             var mirrors = (UiResultTable)Get(view, "mirrors");

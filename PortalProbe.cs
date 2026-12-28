@@ -163,8 +163,7 @@ internal static class PortalProbe
                 if (gateway != null) rank += 60;
                 if (ip != null)
                 {
-                    byte[] octets = ip.GetAddressBytes();
-                    if (octets[0] == 10 && (octets[1] == 14 || octets[1] == 15)) rank += 130;
+                    if (SchoolNetwork.IsCampusAddress(ip)) rank += 130;
                 }
                 string name = (a.Name + " " + a.Description).ToLowerInvariant();
                 if (name.Contains("virtual") || name.Contains("vpn") || name.Contains("vmware") ||
@@ -188,7 +187,7 @@ internal static class PortalProbe
     public static PortalState Check()
     {
         string reason;
-        int code = CampusPortalClient.Probe(out reason);
+        int code = SchoolPortal.Probe(out reason);
         if (code == CampusPortalClient.StatusOnline) return PortalState.Online;
         if (code == CampusPortalClient.StatusLoginRequired) return PortalState.AuthenticationRequired;
         AppLog.Write("认证状态无法判断，暂不恢复：" + reason);

@@ -15,13 +15,13 @@ using System.Windows.Forms;
 // the single SurfaceColor palette so all pages share one material.
 internal static class UiColor
 {
-    public static readonly Color Ink = SurfaceColor.Ink;
-    public static readonly Color Muted = SurfaceColor.Muted;
-    public static readonly Color Blue = SurfaceColor.Blue;
-    public static readonly Color Green = SurfaceColor.Green;
-    public static readonly Color Purple = SurfaceColor.Muted;
-    public static readonly Color Canvas = SurfaceColor.Canvas;
-    public static readonly Color Pale = SurfaceColor.Pale;
+    public static Color Ink { get { return SurfaceColor.Ink; } }
+    public static Color Muted { get { return SurfaceColor.Muted; } }
+    public static Color Blue { get { return SurfaceColor.Blue; } }
+    public static Color Green { get { return SurfaceColor.Green; } }
+    public static Color Purple { get { return SurfaceColor.Muted; } }
+    public static Color Canvas { get { return SurfaceColor.Canvas; } }
+    public static Color Pale { get { return SurfaceColor.Pale; } }
 }
 
 internal sealed class DiagnosisSnapshot
@@ -32,45 +32,96 @@ internal sealed class DiagnosisSnapshot
 
 internal sealed class CardPanel : Panel
 {
-    public int Radius = 12;
-    public Color Fill = Color.White;
+    public int Radius = 16;
+    private Color fill = SurfaceColor.Card;
+    public Color Fill { get { return fill; } set { fill = value; BackColor = Elevated ? value : Color.Transparent; } }
+    // The status card on the home page: two colours that say how the network is doing.
+    private Color[] gradient;
+    internal Color[] Gradient { get { return gradient; } set { gradient = value; DropPicture(); } }
     public Color Stroke = SurfaceColor.Border;
     internal bool Refined;
     // Top-level page cards float on a soft shadow painted by the page; inner
     // wells (Fill != White) stay flat.
-    internal bool Elevated { get { return Fill.ToArgb() == Color.White.ToArgb(); } }
-    private Rectangle lastBounds;
+    internal bool Elevated { get { return Fill.ToArgb() == SurfaceColor.Card.ToArgb(); } }
+    private Rectangle lastPlace;
+    private Bitmap picture;
 
     public CardPanel()
     {
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor | ControlStyles.ResizeRedraw, true);
-        BackColor = Color.Transparent;
+        // Opaque: a transparent card is repainted from its page every time it moves,
+        // which is every frame while scrolling.
+        BackColor = fill;
     }
 
+    protected override void OnPaintBackground(PaintEventArgs e) { if (!Elevated) base.OnPaintBackground(e); }
     protected override void OnPaint(PaintEventArgs e)
     {
-        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using (GraphicsPath path = MakePath(new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1)), UiScale.Px(Radius)))
-        using (Brush fill = new SolidBrush(Fill))
-        using (Pen pen = new Pen(Elevated ? Color.FromArgb(220, Stroke) : Stroke))
+        if (Gradient != null) DrawPicture(e.Graphics, UiSurface.Needed(e));
+        else if (Elevated) CardSkin.Get(Radius, Fill, Stroke, PageColor).Draw(e.Graphics, Size, UiSurface.Needed(e), Fill);
+        else
         {
-            e.Graphics.FillPath(fill, path);
-            e.Graphics.DrawPath(pen, path);
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (GraphicsPath path = MakePath(new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1)), UiScale.Px(Radius)))
+            using (Brush brush = new SolidBrush(Fill)) using (Pen pen = new Pen(Stroke)) { e.Graphics.FillPath(brush, path); e.Graphics.DrawPath(pen, path); }
         }
         base.OnPaint(e);
     }
+    private Color PageColor { get { return Parent != null && Parent.BackColor.A == 255 ? Parent.BackColor : SurfaceColor.Canvas; } }
 
-    // The shadow lives on the parent, outside these bounds; refresh both the
-    // old and new footprint whenever the card is laid out again.
+    // The coloured card is drawn once per size and colour, then copied; its labels and
+    // buttons copy their own piece of the same picture.
+    internal void DrawPicture(Graphics g, Rectangle area)
+    {
+        if (picture == null || picture.Size != Size)
+        {
+            DropPicture();
+            picture = new Bitmap(Math.Max(1, Width), Math.Max(1, Height), System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+            using (Graphics p = Graphics.FromImage(picture))
+            using (GraphicsPath path = MakePath(new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1)), UiScale.Px(Radius)))
+            {
+                p.Clear(PageColor); p.SmoothingMode = SmoothingMode.AntiAlias;
+                UiSurface.DrawElevation(p, new Rectangle(0, 0, Width, Height), Radius);
+                PaintGradient(p, path);
+            }
+        }
+        area.Intersect(new Rectangle(Point.Empty, Size));
+        if (area.Width > 0 && area.Height > 0) g.DrawImage(picture, area, area.X, area.Y, area.Width, area.Height, GraphicsUnit.Pixel);
+    }
+    private void DropPicture() { if (picture != null) { picture.Dispose(); picture = null; } }
+    protected override void Dispose(bool disposing) { if (disposing) DropPicture(); base.Dispose(disposing); }
+
+    // The colour wash with soft rings at the right edge, like a signal spreading from the card.
+    private void PaintGradient(Graphics g, GraphicsPath path)
+    {
+        using (var brush = new LinearGradientBrush(new Rectangle(-1, -1, Math.Max(2, Width + 2), Math.Max(2, Height + 2)), Gradient[0], Gradient[1], 18F))
+        { g.FillPath(brush, path); using (var pen = new Pen(brush)) g.DrawPath(pen, path); g.SetClip(path, CombineMode.Intersect); }
+        for (int i = 0; i < 3; i++)
+        {
+            float r = UiScale.Px(110F + i * 74F);
+            using (var pen = new Pen(Color.FromArgb(20 - i * 5, Color.White), UiScale.Px(26F))) g.DrawEllipse(pen, Width - UiScale.Px(70F) - r, UiScale.Px(10F) - r, 2 * r, 2 * r);
+        }
+    }
+
+    // The shadow lives on the parent, outside these bounds; refresh both the old and new
+    // footprint whenever the card is laid out again. Scrolling moves the page's pixels,
+    // shadow included, so a card that kept its place on the page needs nothing.
     protected override void OnLocationChanged(EventArgs e) { base.OnLocationChanged(e); RefreshShadow(); }
     protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); RefreshShadow(); }
     private void RefreshShadow()
     {
-        if (Parent == null || !Elevated) { lastBounds = Bounds; return; }
-        int dx = UiScale.Px(10), dy = UiScale.Px(12);
-        if (!lastBounds.IsEmpty) Parent.Invalidate(Rectangle.Inflate(lastBounds, dx, dy), false);
-        Parent.Invalidate(Rectangle.Inflate(Bounds, dx, dy), false);
-        lastBounds = Bounds;
+        var scroller = Parent as ScrollableControl;
+        Point scrolled = scroller == null ? Point.Empty : scroller.AutoScrollPosition;
+        var place = new Rectangle(Left - scrolled.X, Top - scrolled.Y, Width, Height);
+        if (place == lastPlace) return;
+        if (Parent != null && Elevated)
+        {
+            int dx = UiScale.Px(10), dy = UiScale.Px(12);
+            Rectangle old = lastPlace; old.Offset(scrolled);
+            if (!lastPlace.IsEmpty) Parent.Invalidate(Rectangle.Inflate(old, dx, dy), false);
+            Parent.Invalidate(Rectangle.Inflate(Bounds, dx, dy), false);
+        }
+        lastPlace = place;
     }
 
     public static GraphicsPath MakePath(Rectangle r, int radius)
@@ -89,17 +140,18 @@ internal sealed class CardPanel : Panel
 
 internal sealed partial class DashboardWindow : Form
 {
-    internal const string HomePage = "首页", GamePage = "游戏模式", CheckupPage = "体检与报告", SettingsPage = "设置";
+    internal const string HomePage = "首页", GamePage = "游戏模式", CheckupPage = "体检与报告", SettingsPage = "设置", NetCarePage = "AI 诊断";
     // Reached from Settings; it keeps the Settings item selected in the sidebar.
-    internal const string ToolsPage = "高级工具";
-    internal static readonly string[] NavigationPages = { HomePage, GamePage, CheckupPage, SettingsPage };
+    internal const string ToolsPage = "高级工具", SchoolPage = "我的学校";
+    internal static readonly string[] NavigationPages = { HomePage, NetCarePage, GamePage, CheckupPage, SettingsPage };
     internal const string AppName = "稳连";
     internal static string VersionText { get { return "v" + typeof(DashboardWindow).Assembly.GetName().Version.ToString(3); } }
 
+    private readonly WheelRouter wheel;
     private readonly Panel sidebar = new BufferedPanel();
     private readonly Panel content = new BufferedPanel();
-    private readonly Panel home = new BufferedPanel();
-    private Panel otherPage = new BufferedPanel();
+    private readonly Panel home = new PagePanel();
+    private Panel otherPage = new PagePanel();
     private sealed class PageSurface
     {
         internal Panel Panel;
@@ -108,6 +160,7 @@ internal sealed partial class DashboardWindow : Form
     private readonly Dictionary<string, PageSurface> pageCache = new Dictionary<string, PageSurface>();
     private Size arrangedSize;
     private string arrangedPage;
+    private Size homeArranged;
     private bool building = true;
     private readonly bool startLiveServices;
     private bool waitingForPresentation, presentationQueued, liveServicesStarted;
@@ -136,9 +189,10 @@ internal sealed partial class DashboardWindow : Form
     // window gets calm margins instead of very long lines.
     private void PageFrame(out int left, out int width)
     {
-        int available = Math.Max(1, content.Width - S(40));
-        width = Math.Min(available, S(PageMaxWidth));
-        left = Math.Max(S(20), (content.Width - width) / 2);
+        // The scrollbar gets its own strip, so cards never touch it.
+        int visible = content.Width - SystemInformation.VerticalScrollBarWidth;
+        width = Math.Min(Math.Max(1, visible - S(32)), S(PageMaxWidth));
+        left = Math.Max(S(18), (visible - width) / 2);
     }
     private SpeedupView speedup;
     internal Func<CampusStabilityMonitor> StabilityFactory = delegate { return new CampusStabilityMonitor(); };
@@ -190,6 +244,9 @@ internal sealed partial class DashboardWindow : Form
         SuspendLayout();
         content.SuspendLayout(); sidebar.SuspendLayout(); home.SuspendLayout();
         AppUiTheme.Initialize();
+        // Keep one screen-sized paint buffer instead of allocating one per repaint.
+        BufferedGraphicsManager.Current.MaximumBuffer = new Size(SystemInformation.VirtualScreen.Width + 1, SystemInformation.VirtualScreen.Height + 1);
+        wheel = new WheelRouter(this);
         Opacity = 0; waitingForPresentation = true;
         try { UiMotion.Configure(AppSettings.Load().reduceAnimations); } catch { UiMotion.Configure(false); }
         Text = AppName + " · 校园网助手";
@@ -211,7 +268,7 @@ internal sealed partial class DashboardWindow : Form
 
         sidebar.Dock = DockStyle.Left;
         sidebar.Width = S(SidebarWidth);
-        sidebar.BackColor = Color.White;
+        sidebar.BackColor = SurfaceColor.Canvas;
         sidebar.Paint += PaintSidebar;
         Controls.Add(sidebar);
         BuildSidebar();
@@ -249,7 +306,7 @@ internal sealed partial class DashboardWindow : Form
         };
         UpdateTrayIcon();
         FormClosing += DashboardFormClosing;
-        FormClosed += delegate { if (startLiveServices) ConnectionMonitor.OnWindowClosed(exitingFromTray); liveTimer.Stop(); if (trayIcon != null) trayIcon.Dispose(); if (stabilityView != null) stabilityView.Stop(); foreach (Image image in navigationImages) image.Dispose(); };
+        FormClosed += delegate { if (startLiveServices && reopenPage == null) ConnectionMonitor.OnWindowClosed(exitingFromTray); liveTimer.Stop(); if (trayIcon != null) trayIcon.Dispose(); if (stabilityView != null) stabilityView.Stop(); foreach (Image image in navigationImages) image.Dispose(); };
         liveTimer.Interval = 1000;
         liveTimer.Tick += LiveTick;
         UpdateSidebarMode();
@@ -285,17 +342,15 @@ internal sealed partial class DashboardWindow : Form
         BeginInvoke((MethodInvoker)delegate {
             presentationQueued = false;
             if (IsDisposed || !Visible || WindowState == FormWindowState.Minimized) return;
+            // Opened for a certain page: go there before anything can be seen.
+            if (requestedPage != null) { string page = requestedPage; requestedPage = null; ShowPage(page); }
             ArrangePages(); PlaceActivePage();
             // Paint the complete, already-created child tree while the window is
             // fully transparent, then expose it at full opacity in one step.
             // This is a readiness gate, never a fade or a timed entrance effect.
             UiPaintBatch.Render(this);
             Opacity = 1; waitingForPresentation = false; firstPresentationComplete = true;
-            if (requestedPage != null)
-            {
-                string page = requestedPage; requestedPage = null;
-                BeginInvoke((MethodInvoker)delegate { if (!IsDisposed) ShowPage(page); });
-            }
+            WindowCurtain.Drop();
             if (startLiveServices && !liveServicesStarted)
             {
                 liveServicesStarted = true;
@@ -303,6 +358,7 @@ internal sealed partial class DashboardWindow : Form
                     if (IsDisposed) return;
                     TryStartMonitor(); liveTimer.Start(); LiveTick(this, EventArgs.Empty);
                     ListenForOpenRequests();
+                    WarmPagesWhenIdle();
                 });
             }
         });
@@ -321,14 +377,14 @@ internal sealed partial class DashboardWindow : Form
 
     private static FlatAction Button(string text, Color fill, Color color, int x, int y, int width, int height)
     {
-        bool primary = fill.ToArgb() == UiColor.Blue.ToArgb() || fill.ToArgb() == SurfaceColor.Blue.ToArgb();
-        return new FlatAction { Text = text, BackColor = primary ? fill : Color.White, ForeColor = primary ? Color.White : UiColor.Ink, Location = UiScale.Pt(x, y), Size = UiScale.Sz(width, height),
-            Refined = true, Radius = 8 };
+        bool primary = SurfaceColor.IsAccent(fill);
+        return new FlatAction { Text = text, BackColor = primary ? SurfaceColor.Accent : SurfaceColor.Card, ForeColor = primary ? Color.White : UiColor.Ink, Location = UiScale.Pt(x, y), Size = UiScale.Sz(width, height),
+            Refined = true, Radius = 10 };
     }
 
     private static CardPanel Card(Panel parent)
     {
-        var card = new CardPanel { Refined = true, Radius = 12, Stroke = SurfaceColor.Border };
+        var card = new CardPanel { Refined = true, Radius = 16, Stroke = SurfaceColor.Border };
         parent.Controls.Add(card);
         return card;
     }
@@ -337,7 +393,7 @@ internal sealed partial class DashboardWindow : Form
     private static Label Heading(CardPanel card, UiSymbol symbol, string title)
     {
         card.Controls.Add(new UiIcon { Symbol = symbol, Bounds = R(20, 18, 36, 36) });
-        Label label = Label(title, 13, true, SurfaceColor.Ink, 68, 21, 300, 30);
+        Label label = Label(title, 13, true, SurfaceColor.Ink, 68, 23, 300, 30);
         card.Controls.Add(label);
         return label;
     }
@@ -346,14 +402,12 @@ internal sealed partial class DashboardWindow : Form
     {
         using (var brush = new SolidBrush(sidebar.BackColor))
             e.Graphics.FillRectangle(brush, sidebar.ClientRectangle);
-        using (var pen = new Pen(SurfaceColor.Border))
-            e.Graphics.DrawLine(pen, sidebar.Width - 1, 0, sidebar.Width - 1, sidebar.Height);
     }
 
     private void BuildSidebar()
     {
         // Brand block: mark, name and a quieter subtitle, each on its own line height.
-        brandMark = new UiIcon { Name = "BrandMark", Symbol = UiSymbol.Wifi, Bounds = R(22, 26, 44, 44) };
+        brandMark = new UiIcon { Name = "BrandMark", Symbol = UiSymbol.Wifi, Solid = true, Bounds = R(22, 26, 44, 44) };
         sidebar.Controls.Add(brandMark);
         Label brand = Label(AppName, 16, true, UiColor.Ink, 78, 20, SidebarWidth - 90, 32);
         brand.Name = "BrandName"; sidebar.Controls.Add(brand);
@@ -361,30 +415,35 @@ internal sealed partial class DashboardWindow : Form
         brandLine.Name = "BrandSubtitle"; sidebar.Controls.Add(brandLine);
         navigation = new AnimatedNavigationMenu {
             Bounds = R(12, 112, SidebarWidth - 24, 300), Font = new Font("Microsoft YaHei UI", 11.5f),
-            BackColor = sidebar.BackColor, ForeColor = Color.FromArgb(52, 64, 88), ForeActive = SurfaceColor.BlueHover,
-            BackHover = Color.FromArgb(244, 246, 250), BackActive = SurfaceColor.BlueTint,
-            Radius = 8, Gap = 18, itemMargin = 6, InlineIndent = 16, MouseRightCtrl = false
+            BackColor = sidebar.BackColor, ForeColor = SurfaceColor.NavText, ForeActive = SurfaceColor.BlueHover,
+            BackHover = SurfaceColor.Press, BackActive = SurfaceColor.Card,
+            Radius = 10, Gap = 18, itemMargin = 6, InlineIndent = 16, MouseRightCtrl = false
         };
-        UiSymbol[] menuSymbols = { UiSymbol.Home, UiSymbol.Game, UiSymbol.Pulse, UiSymbol.Settings };
+        UiSymbol[] menuSymbols = { UiSymbol.Home, UiSymbol.Spark, UiSymbol.Game, UiSymbol.Pulse, UiSymbol.Settings };
         for (int i = 0; i < NavigationPages.Length; i++)
         {
             // Rendered at the display size so the menu glyphs stay sharp instead of being stretched.
-            Image icon = UiSymbols.CreateImage(menuSymbols[i], Color.FromArgb(88, 100, 124), S(24));
+            Image icon = UiSymbols.CreateImage(menuSymbols[i], SurfaceColor.Muted, S(24));
             Image selected = UiSymbols.CreateImage(menuSymbols[i], SurfaceColor.Blue, S(24));
             navigationImages.Add(icon); navigationImages.Add(selected);
             navigation.Items.Add(new AntdUI.MenuItem { Text = NavigationPages[i], ID = NavigationPages[i], Tag = NavigationPages[i], Icon = icon, IconActive = selected });
         }
         navigation.ItemClick += delegate(object sender, AntdUI.MenuItemEventArgs e) { if (!selectingNavigation) ShowPage(e.Item.Text); };
         sidebar.Controls.Add(navigation);
-        Label motto = Label("适用于南华大学校园网", 9, false, UiColor.Muted, 20, 0, SidebarWidth - 36, 22);
-        Label footer = Label("非官方工具 · 不上传任何数据", 9, false, SurfaceColor.Faint, 20, 0, SidebarWidth - 36, 22);
-        motto.Name = "SidebarMotto"; footer.Name = "SidebarFooter";
-        sidebar.Controls.Add(motto);
+        schoolChip = new SchoolChip { Name = "SidebarSchool", AccessibleName = "我的学校", Bounds = R(16, 0, SidebarWidth - 32, 58) };
+        schoolChip.Click += delegate { ShowPage(SchoolPage); };
+        sidebar.Controls.Add(schoolChip);
+        Label footer = Label("非官方 · 默认只存本机", 9, false, SurfaceColor.Faint, 20, 0, SidebarWidth - 72, 22);
+        footer.Name = "SidebarFooter";
         sidebar.Controls.Add(footer);
-        sidebarTexts = new[] { brand, brandLine, motto, footer };
+        themeButton = new IconButton { Name = "SidebarTheme", Symbol = UiSymbol.Theme, AccessibleName = "切换浅色或深色", Size = UiScale.Sz(32, 32) };
+        themeButton.Click += delegate { ChangeTheme(SurfaceColor.Dark ? "light" : "dark"); };
+        sidebar.Controls.Add(themeButton);
+        sidebarTexts = new[] { brand, brandLine, footer };
+        RefreshSchoolChip();
         navigation.TooltipConfig = new AntdUI.TooltipConfig { Font = new Font(UiFont.Family, 10f) };
-        sidebar.Resize += delegate { ResizeSidebarContent(motto, footer); };
-        ResizeSidebarContent(motto, footer);
+        sidebar.Resize += delegate { ResizeSidebarContent(footer); };
+        ResizeSidebarContent(footer);
     }
 
     // Full sidebar on wide windows; on narrow ones only the icons remain (with tooltips),
@@ -397,6 +456,7 @@ internal sealed partial class DashboardWindow : Form
         if (compact == sidebarCompact && sidebar.Width == width) return;
         sidebarCompact = compact;
         foreach (Label text in sidebarTexts) text.Visible = !compact;
+        schoolChip.Compact = compact; schoolChip.Invalidate();
         brandMark.Bounds = compact ? R((CompactSidebarWidth - 44) / 2, 26, 44, 44) : R(22, 26, 44, 44);
         navigation.Collapsed = compact;
         sidebar.Width = width;
@@ -430,10 +490,10 @@ internal sealed partial class DashboardWindow : Form
         foreach (Label item in new[] { min, max, close })
         {
             Label caption = item;
-            caption.MouseEnter += delegate { caption.BackColor = caption == close ? Color.FromArgb(196, 43, 28) : Color.FromArgb(230, 234, 240); caption.ForeColor = caption == close ? Color.White : UiColor.Ink; };
+            caption.MouseEnter += delegate { caption.BackColor = caption == close ? Color.FromArgb(196, 43, 28) : SurfaceColor.Press; caption.ForeColor = caption == close ? Color.White : UiColor.Ink; };
             caption.MouseLeave += delegate { caption.BackColor = Color.Transparent; caption.ForeColor = UiColor.Ink; };
-            caption.MouseDown += delegate { if (caption.BackColor.A == 255) caption.BackColor = caption == close ? Color.FromArgb(160, 34, 22) : Color.FromArgb(218, 223, 231); };
-            caption.MouseUp += delegate { if (caption.BackColor.A == 255) caption.BackColor = caption == close ? Color.FromArgb(196, 43, 28) : Color.FromArgb(230, 234, 240); };
+            caption.MouseDown += delegate { if (caption.BackColor.A == 255) caption.BackColor = caption == close ? Color.FromArgb(160, 34, 22) : SurfaceColor.Control; };
+            caption.MouseUp += delegate { if (caption.BackColor.A == 255) caption.BackColor = caption == close ? Color.FromArgb(196, 43, 28) : SurfaceColor.Press; };
         }
     }
 
@@ -608,22 +668,25 @@ internal sealed partial class DashboardWindow : Form
     private void BuildHome()
     {
         hero = Card(home);
+        BuildAskCard();
         gameCard = Card(home);
         eventsCard = Card(home);
 
-        statusIcon = new StatusEmblem { Name = "HomeStatusIcon", Text = "↻", ForeColor = SurfaceColor.Blue, BackColor = Color.White, TextAlign = ContentAlignment.MiddleCenter };
+        statusIcon = new StatusEmblem { Name = "HomeStatusIcon", Text = "↻", ForeColor = SurfaceColor.Blue, BackColor = Color.Transparent, TextAlign = ContentAlignment.MiddleCenter };
+        hero.Gradient = HeroColors("checking");
         hero.Controls.Add(statusIcon);
-        statusTitle = Label("正在检查网络", 20, true, SurfaceColor.Ink, 104, 26, 400, 40);
+        statusTitle = Label("正在检查网络", 21, true, Color.White, 104, 26, 400, 40);
         statusTitle.Name = "HomeStatusTitle";
-        statusDetail = Label("正在读取校园网状态…", 10, false, SurfaceColor.Muted, 106, 66, 400, 26);
+        statusDetail = Label("正在读取校园网状态…", 10, false, HeroSoft, 106, 66, 400, 26);
         statusDetail.Name = "HomeStatusDetail";
         hero.Controls.Add(statusTitle); hero.Controls.Add(statusDetail);
         loginButton = Button("立即检测", SurfaceColor.Blue, Color.White, 0, 34, 136, 42);
         loginButton.Name = "HomeDetect"; loginButton.Symbol = UiSymbol.Refresh;
-        repairButton = Button("重新认证", Color.White, SurfaceColor.Ink, 0, 34, 124, 42);
+        repairButton = Button("重新认证", SurfaceColor.Card, SurfaceColor.Ink, 0, 34, 124, 42);
         repairButton.Name = "HomeRepair"; repairButton.Symbol = UiSymbol.Wrench; repairButton.Visible = false;
-        loginButton.Click += delegate { RunDetection(); };
-        repairButton.Click += delegate { RunLogin(true); };
+        loginButton.Click += delegate { if (SchoolStore.Configured) RunDetection(); else ShowPage(SchoolPage); };
+        repairButton.Click += delegate { if (SchoolStore.Current.CanLogin) RunLogin(true); else OpenPortal(); };
+        loginButton.Hero = FlatAction.HeroTone.Solid; repairButton.Hero = FlatAction.HeroTone.Glass;
         hero.Controls.Add(loginButton); hero.Controls.Add(repairButton);
         InitializeComponent();
 
@@ -632,13 +695,13 @@ internal sealed partial class DashboardWindow : Form
         Label gameBody = Label("开启游戏模式，记录卡顿是无线、校园网还是你自己的下载造成的", 10, false, SurfaceColor.Muted, 79, 46, 500, 24);
         gameTitle.Name = "HomeGameTitle"; gameBody.Name = "HomeGameBody";
         gameCard.Controls.Add(gameTitle); gameCard.Controls.Add(gameBody);
-        gameButton = Button("开启游戏模式", Color.White, SurfaceColor.Blue, 0, 22, 156, 40);
+        gameButton = Button("开启游戏模式", SurfaceColor.Card, SurfaceColor.Blue, 0, 22, 156, 40);
         gameButton.Name = "HomeGameMode"; gameButton.Symbol = UiSymbol.Play; gameButton.ForeColor = SurfaceColor.Blue;
         gameButton.Click += delegate { OpenGameMode(true); };
         gameCard.Controls.Add(gameButton);
 
         eventsCard.Controls.Add(new UiIcon { Symbol = UiSymbol.Clock, Disc = false, Tint = SurfaceColor.Muted, Bounds = R(22, 21, 22, 22) });
-        Label eventsTitle = Label("最近发生", 12, true, SurfaceColor.Ink, 54, 16, 200, 30);
+        Label eventsTitle = Label("最近发生", 12, true, SurfaceColor.Ink, 54, 20, 200, 30);
         eventsTitle.Name = "HomeEventsTitle"; eventsCard.Controls.Add(eventsTitle);
         Label allLogs = new UiLink { Name = "HomeAllLogs", Text = "查看全部日志  ›", Font = new Font(UiFont.Family, 9.5f), Location = UiScale.Pt(0, 19), Size = UiScale.Sz(130, 28), TextAlign = ContentAlignment.MiddleRight, ForeColor = SurfaceColor.Blue };
         allLogs.Click += delegate { OpenLog(); };
@@ -646,7 +709,7 @@ internal sealed partial class DashboardWindow : Form
         recentLines = new Label[5];
         for (int i = 0; i < recentLines.Length; i++)
         {
-            recentLines[i] = new TimelineLabel { Text = i == 0 ? "还没有记录。登录、掉线和自动恢复都会显示在这里。" : "", Font = new Font("Microsoft YaHei UI", 10f), ForeColor = SurfaceColor.Muted, BackColor = Color.White, Bounds = R(22, 58 + i * RecentLineHeight, 600, RecentLineHeight), AutoEllipsis = true };
+            recentLines[i] = new TimelineLabel { Text = i == 0 ? "还没有记录。登录、掉线和自动恢复都会显示在这里。" : "", Font = new Font("Microsoft YaHei UI", 10f), ForeColor = SurfaceColor.Muted, BackColor = SurfaceColor.Card, Bounds = R(22, 58 + i * RecentLineHeight, 600, RecentLineHeight), AutoEllipsis = true };
             eventsCard.Controls.Add(recentLines[i]);
         }
         BuildQualityCard();
@@ -660,7 +723,7 @@ internal sealed partial class DashboardWindow : Form
         qualityCard = Card(home);
         qualityCard.Name = "HomeQualityCard";
         qualityCard.Controls.Add(new UiIcon { Symbol = UiSymbol.Pulse, Disc = false, Tint = SurfaceColor.Muted, Bounds = R(22, 21, 22, 22) });
-        Label title = Label("近 24 小时网络质量", 12, true, SurfaceColor.Ink, 54, 16, 260, 30);
+        Label title = Label("近 24 小时网络质量", 12, true, SurfaceColor.Ink, 54, 20, 260, 30);
         title.Name = "HomeQualityTitle"; qualityCard.Controls.Add(title);
         Label scope = Label("后台每次检测记录一次 · 只保存在本机", 9, false, SurfaceColor.Faint, 0, 20, 300, 24);
         scope.Name = "HomeQualityScope"; scope.TextAlign = ContentAlignment.MiddleRight;
@@ -695,6 +758,13 @@ internal sealed partial class DashboardWindow : Form
     private void RefreshQualityCard(bool force)
     {
         if (qualityCard == null || !HomeUiActive) return;
+        HomeReading reading = ReadQuality(qualityStamp, qualitySlot, force);
+        if (reading != null) ShowQuality(reading);
+    }
+
+    // Null when nothing changed since the last reading.
+    private static HomeReading ReadQuality(DateTime knownStamp, string knownSlot, bool force)
+    {
         DateTime stamp = DateTime.MinValue;
         try
         {
@@ -704,10 +774,15 @@ internal sealed partial class DashboardWindow : Form
         catch { }
         // The window moves every quarter hour even without new samples.
         DateTime slot = DateTime.Now.AddMinutes(-(DateTime.Now.Minute % QualitySummary.BucketMinutes));
-        if (!force && stamp == qualityStamp && slot.ToString("yyyyMMddHHmm") == qualitySlot) return;
-        qualityStamp = stamp; qualitySlot = slot.ToString("yyyyMMddHHmm");
+        if (!force && stamp == knownStamp && slot.ToString("yyyyMMddHHmm") == knownSlot) return null;
         List<QualitySample> samples = QualityHistory.Load(AppPaths.Quality, DateTime.UtcNow.AddHours(-25), DateTime.UtcNow.AddMinutes(1));
-        QualitySummary summary = QualitySummary.From(samples, DateTime.Now);
+        return new HomeReading { Stamp = stamp, Slot = slot.ToString("yyyyMMddHHmm"), Quality = QualitySummary.From(samples, DateTime.Now), Recording = KeepOnlineEnabled() };
+    }
+
+    private void ShowQuality(HomeReading reading)
+    {
+        qualityStamp = reading.Stamp; qualitySlot = reading.Slot;
+        QualitySummary summary = reading.Quality;
         qualityStrip.Summary = summary;
         qualityValues[0].Text = QualitySummary.Percent(summary.OnlineRate);
         qualityValues[1].Text = summary.GatewayMedian < 0 ? "—" : summary.GatewayMedian + " ms";
@@ -715,7 +790,7 @@ internal sealed partial class DashboardWindow : Form
         qualityValues[3].Text = QualitySummary.Percent(summary.LossRate);
         qualityValues[1].ForeColor = summary.GatewayMedian > QualitySummary.SlowGatewayMs ? SurfaceColor.Amber : SurfaceColor.Ink;
         qualityValues[3].ForeColor = summary.LossRate >= 0.05 ? SurfaceColor.Amber : SurfaceColor.Ink;
-        if (summary.Samples == 0 && !KeepOnlineEnabled())
+        if (summary.Samples == 0 && !reading.Recording)
         {
             qualityHeadline.Text = "打开设置里的「自动保持在线」后，这里会显示网关延迟、认证页响应和掉线时段。";
             qualityHeadline.ForeColor = SurfaceColor.Muted;
@@ -734,7 +809,7 @@ internal sealed partial class DashboardWindow : Form
         outageCard = Card(home);
         outageCard.Name = "HomeOutageCard";
         outageCard.Controls.Add(new UiIcon { Symbol = UiSymbol.Chart, Disc = false, Tint = SurfaceColor.Muted, Bounds = R(22, 21, 22, 22) });
-        Label title = Label("掉线规律", 12, true, SurfaceColor.Ink, 54, 16, 200, 30);
+        Label title = Label("掉线规律", 12, true, SurfaceColor.Ink, 54, 20, 200, 30);
         title.Name = "HomeOutageTitle"; outageCard.Controls.Add(title);
         Label scope = Label("近 4 周 · 只保存在本机", 9, false, SurfaceColor.Faint, 0, 20, 220, 24);
         scope.Name = "HomeOutageScope"; scope.TextAlign = ContentAlignment.MiddleRight;
@@ -761,15 +836,26 @@ internal sealed partial class DashboardWindow : Form
     private void RefreshOutageCard(bool force)
     {
         if (outageCard == null || !HomeUiActive) return;
+        HomeReading reading = ReadOutages(outageStamp, outageDay, force);
+        if (reading != null) ShowOutages(reading);
+    }
+
+    private static HomeReading ReadOutages(DateTime knownStamp, DateTime knownDay, bool force)
+    {
         DateTime stamp = DateTime.MinValue;
         try { if (File.Exists(AppPaths.OutageHistory)) stamp = File.GetLastWriteTimeUtc(AppPaths.OutageHistory); } catch { }
         // "Today" moves at midnight even when the file does not change.
-        if (!force && stamp == outageStamp && DateTime.Now.Date == outageDay) return;
-        outageStamp = stamp; outageDay = DateTime.Now.Date;
+        if (!force && stamp == knownStamp && DateTime.Now.Date == knownDay) return null;
         List<OutageRecord> records = OutageHistory.Load(AppPaths.OutageHistory);
-        OutageSummary summary = OutageSummary.From(records, DateTime.Now);
+        return new HomeReading { Stamp = stamp, Day = DateTime.Now.Date, Outages = OutageSummary.From(records, DateTime.Now), Recording = records.Count > 0 || KeepOnlineEnabled() };
+    }
+
+    private void ShowOutages(HomeReading reading)
+    {
+        outageStamp = reading.Stamp; outageDay = reading.Day;
+        OutageSummary summary = reading.Outages;
         outageHeatmap.Summary = summary;
-        bool recording = records.Count > 0 || KeepOnlineEnabled();
+        bool recording = reading.Recording;
         outageValues[0].Text = recording ? summary.Today + " 次" : "—";
         outageValues[1].Text = recording ? summary.Week + " 次" : "—";
         outageValues[2].Text = OutageSummary.Duration(summary.AverageSeconds);
@@ -797,20 +883,23 @@ internal sealed partial class DashboardWindow : Form
     {
         if (building || hero == null || content.Width <= 0 || arranging || WindowState == FormWindowState.Minimized) return;
         if (arrangedSize == content.ClientSize && arrangedPage == currentPage) return;
+        Size viewport = new Size(content.Width, Math.Max(0, content.Height - Caption));
+        // Home keeps its layout and scroll position while another page is put together;
+        // it may be the page somebody is looking at.
+        bool arrangeHome = currentPage == HomePage || homeArranged != viewport;
         Point homeScroll = new Point(-home.AutoScrollPosition.X, -home.AutoScrollPosition.Y);
         Point pageScroll = new Point(-otherPage.AutoScrollPosition.X, -otherPage.AutoScrollPosition.Y);
         bool arrangeOther = currentPage != HomePage && currentPage != ToolsPage;
         arranging = true;
-        home.SuspendLayout(); if (arrangeOther) otherPage.SuspendLayout();
+        if (arrangeHome) home.SuspendLayout(); if (arrangeOther) otherPage.SuspendLayout();
         try
         {
-        home.AutoScrollPosition = Point.Empty;
+        if (arrangeHome) home.AutoScrollPosition = Point.Empty;
         if (arrangeOther) otherPage.AutoScrollPosition = Point.Empty;
-        Size viewport = new Size(content.Width, Math.Max(0, content.Height - Caption));
-        home.Size = viewport;
+        if (arrangeHome) home.Size = viewport;
         if (arrangeOther) otherPage.Size = viewport;
         if (speedup != null) speedup.Size = viewport;
-        ArrangeHomeSurface();
+        if (arrangeHome) { ArrangeHomeSurface(); homeArranged = viewport; }
         // The previous page can still be on screen while Home/Tools is being
         // prepared. Do not reflow it using the destination's layout.
         if (!arrangeOther) return;
@@ -818,8 +907,10 @@ internal sealed partial class DashboardWindow : Form
         PageFrame(out pageLeft, out pageWidth);
         if (pageTitle != null) pageTitle.SetBounds(pageLeft + S(2), S(10), pageWidth - S(4), Math.Max(pageTitle.Height, S(44)));
         if (pageBody != null) pageBody.SetBounds(pageLeft + S(4), S(58), pageWidth - S(4), Math.Max(pageBody.Height, S(28)));
+        if (currentPage == NetCarePage) { ArrangeNetCareSurface(); return; }
         if (currentPage == GamePage) { ArrangeGameSurface(); return; }
         if (currentPage == CheckupPage) { ArrangeCheckupSurface(); return; }
+        if (currentPage == SchoolPage) { ArrangeSchoolSurface(); return; }
         // Settings: two columns when there is room, one stacked column otherwise.
         // Card.Name keeps the card's logical top in the two-column arrangement.
         bool widePage = pageWidth >= S(900);
@@ -849,8 +940,8 @@ internal sealed partial class DashboardWindow : Form
         }
         finally
         {
-            home.ResumeLayout(true); if (arrangeOther) otherPage.ResumeLayout(true);
-            home.AutoScrollPosition = homeScroll; if (arrangeOther) otherPage.AutoScrollPosition = pageScroll;
+            if (arrangeHome) home.ResumeLayout(true); if (arrangeOther) otherPage.ResumeLayout(true);
+            if (arrangeHome) home.AutoScrollPosition = homeScroll; if (arrangeOther) otherPage.AutoScrollPosition = pageScroll;
             arrangedSize = content.ClientSize; arrangedPage = currentPage;
             arranging = false;
         }
@@ -870,11 +961,11 @@ internal sealed partial class DashboardWindow : Form
     private void ShowPage(string page)
     {
         int navigationIndex = -1;
-        // Passwords are never kept in an invisible cached settings page.
-        if (currentPage == SettingsPage && page != currentPage)
+        // Passwords and keys are never kept in an invisible cached page.
+        if ((currentPage == SettingsPage || currentPage == NetCarePage || currentPage == SchoolPage) && page != currentPage)
             foreach (AntdUI.Input input in otherPage.Controls.Cast<Control>().SelectMany(DescendantInputs))
-                if (input.Name == "AccountPassword") input.Clear();
-        string highlighted = page == ToolsPage ? SettingsPage : page;
+                if (input.Name == "AccountPassword" || input.Name == "CareKey" || input.Name == "SchoolPassword") input.Clear();
+        string highlighted = page == ToolsPage || page == SchoolPage ? SettingsPage : page;
         if (navigation != null) {
             for (int i = 0; i < navigation.Items.Count; i++)
                 if (navigation.Items[i].Text == highlighted) {
@@ -884,52 +975,137 @@ internal sealed partial class DashboardWindow : Form
                     break;
                 }
         }
+        // The click is answered at once; the page follows as soon as it is drawn.
+        if (navigation != null) UiPaintBatch.FlushPending(navigation);
+        bool onScreen = page != currentPage && firstPresentationComplete && Visible && WindowState != FormWindowState.Minimized;
         using (new UiPaintBatch(content))
         {
             currentPage = page;
-            if (page == ToolsPage && speedup == null)
-            { speedup = new SpeedupView { Visible = false, Location = new Point(-10000, Caption) }; content.Controls.Add(speedup); }
+            if (page == ToolsPage) BuildTools();
             if (page != HomePage && page != ToolsPage)
             {
+                PageSurface surface = BuildPage(page);
+                otherPage = surface.Panel; pageTitle = surface.Title; pageBody = surface.Body;
+                if (page == SettingsPage) SyncSettingsPage(true);
+                if (page == CheckupPage) { RenderDiagnosisState(); RefreshDiagnosisNetwork(surface.Panel); }
+                if (page == GamePage) ApplyWifi();
+                if (page == NetCarePage) SyncNetCarePage();
+                if (page == SchoolPage) RenderSchoolSteps();
+            }
+            ArrangePages();
+            if (page == HomePage && startLiveServices)
+            { ApplySpeedSample(); ApplyWifi(); RefreshStatus(); RefreshHomeCards(); }
+            // The old page stays until the new one is complete, then changes in one step.
+            bool shown = false;
+            if (onScreen) { UiPageDeck.MakeReady(ActivePage, new Point(0, Caption)); shown = PagePicture.Show(content, ActivePage, new Point(0, Caption)); }
+            PlaceActivePage();
+            if (shown) PagePicture.Settle(ActivePage);
+        }
+        if (onScreen) UiPaintBatch.FlushPending(content);
+        // Lazy construction can take longer than the transition itself. Start
+        // after the new page is ready, so its first visit still shows the slide.
+        if (navigationIndex >= 0) navigation.MoveIndicator(navigationIndex);
+    }
+
+    private Control ActivePage { get { return currentPage == HomePage ? home : currentPage == ToolsPage ? (Control)speedup : otherPage; } }
+
+    private void BuildTools()
+    {
+        if (speedup != null) return;
+        speedup = new SpeedupView { Visible = false, Location = new Point(-10000, Caption) }; content.Controls.Add(speedup);
+    }
+
+    // Leaves otherPage, pageTitle and pageBody on the page it built or found.
+    private PageSurface BuildPage(string page)
+    {
                 PageSurface surface;
                 if (!pageCache.TryGetValue(page, out surface))
                 {
                     Panel unused = otherPage;
                     if (!pageCache.Values.Any(entry => entry.Panel == unused)) { content.Controls.Remove(unused); unused.Dispose(); }
-                    otherPage = new BufferedPanel { BackColor = UiColor.Canvas, AutoScroll = true, Visible = false,
+                    otherPage = new PagePanel { BackColor = UiColor.Canvas, AutoScroll = true, Visible = false,
                         Bounds = new Rectangle(-10000, Caption, home.Width, home.Height) };
                     UiSurface.AttachCardShadows(otherPage);
                     otherPage.SuspendLayout(); content.Controls.Add(otherPage);
                     try
                     {
                         BuildOtherPage(); pageTitle.Text = page;
+                        if (page == NetCarePage) BuildNetCarePage();
                         if (page == GamePage) BuildGamePage();
                         if (page == CheckupPage) BuildCheckupPage();
                         if (page == SettingsPage) BuildSettingsPage();
+                        if (page == SchoolPage) BuildSchoolPage();
                         surface = new PageSurface { Panel = otherPage, Title = pageTitle, Body = pageBody };
                         pageCache.Add(page, surface);
                     }
                     finally { otherPage.ResumeLayout(true); }
                 }
-                otherPage = surface.Panel; pageTitle = surface.Title; pageBody = surface.Body;
-                if (page == SettingsPage) SyncSettingsPage(true);
-                if (page == CheckupPage) { RenderDiagnosisState(); RefreshDiagnosisNetwork(surface.Panel); }
-                if (page == GamePage) ApplyWifi();
-            }
-            ArrangePages();
-            PlaceActivePage();
-            if (page == HomePage && startLiveServices)
-            { ApplySpeedSample(); ApplyWifi(); RefreshRecentEvents(); RefreshQualityCard(true); RefreshOutageCard(true); RefreshStatus(); }
+                return surface;
+    }
+
+    // ---- Pages are put together while nobody is using the computer for a moment, so
+    // the first visit is as quick as every later one. ----
+    private System.Windows.Forms.Timer warmTimer;
+    private void WarmPagesWhenIdle()
+    {
+        if (warmTimer != null) return;
+        warmTimer = new System.Windows.Forms.Timer { Interval = 150 };
+        Disposed += delegate { warmTimer.Dispose(); };
+        warmTimer.Tick += delegate
+        {
+            if (!Visible || WindowState == FormWindowState.Minimized || FrameClock.Clients > 0) return;
+            // The tools page takes about 0.2 s to put together, so it waits for a longer pause.
+            bool onlyTools = NavigationPages.All(p => p == HomePage || pageCache.ContainsKey(p)) && pageCache.ContainsKey(SchoolPage);
+            if (UiIdle.Milliseconds < (onlyTools ? 1500 : 300)) return;
+            if (!WarmNextPage()) warmTimer.Stop();
+        };
+        warmTimer.Start();
+    }
+
+    internal bool WarmNextPage()
+    {
+        string page = NavigationPages.Concat(new[] { SchoolPage }).FirstOrDefault(p => p != HomePage && !pageCache.ContainsKey(p));
+        if (page == null)
+        {
+            if (speedup != null) return false;
+            BuildTools(); speedup.Size = home.Size; speedup.Visible = true; UiPageDeck.PrepareHandles(speedup); PagePicture.Rehearse(content, speedup); speedup.Enabled = false;
+            return false;
         }
-        // Lazy construction can take longer than the transition itself. Start
-        // after the new page is ready, so its first visit still shows the slide.
-        if (navigationIndex >= 0) navigation.MoveIndicator(navigationIndex);
+        string shown = currentPage; Panel panel = otherPage; Label title = pageTitle, body = pageBody;
+        Size size = arrangedSize; string arranged = arrangedPage;
+        try
+        {
+            currentPage = page; PageSurface surface = BuildPage(page);
+            ArrangePages();
+            surface.Panel.Location = new Point(-10000, Caption); surface.Panel.Visible = true;
+            UiPageDeck.PrepareHandles(surface.Panel);
+            if (page == CheckupPage) RefreshDiagnosisNetwork(surface.Panel);
+            PagePicture.Rehearse(content, surface.Panel);
+            surface.Panel.Enabled = false;
+        }
+        finally
+        {
+            currentPage = shown; arrangedSize = size; arrangedPage = arranged;
+            if (!panel.IsDisposed) { otherPage = panel; pageTitle = title; pageBody = body; }
+        }
+        return true;
     }
 
     private void OpenGameMode(bool startRecording)
     {
         ShowPage(GamePage);
         if (startRecording && stabilityView != null && !stabilityView.Running) stabilityView.Start();
+    }
+
+    // A new layout for the page on screen; the half-way states are never seen.
+    private void RearrangeShown(Action before, Action after)
+    {
+        PagePicture.Change(content, ActivePage, delegate
+        {
+            if (before != null) before();
+            arrangedPage = null; ArrangePages();
+            if (after != null) after();
+        });
     }
 
     private void PlaceActivePage()
@@ -957,6 +1133,7 @@ internal sealed partial class DashboardWindow : Form
         if (!pageCache.TryGetValue(page, out old)) return;
         content.Controls.Remove(old.Panel); pageCache.Remove(page); old.Panel.Dispose();
         arrangedPage = null;
+        if (warmTimer != null) warmTimer.Start();
     }
 
     private CardPanel PageCard(int y, int height)
@@ -982,8 +1159,8 @@ internal sealed partial class DashboardWindow : Form
     private static ComboBox Choice(int x, int y, int width, string[] options)
     {
         var box = new UiCombo { Location = UiScale.Pt(x, y), Width = S(width), Height = S(36),
-            Font = new Font("Microsoft YaHei UI", 10), ItemHeight = S(28),
-            BackColor = Color.White, ForeColor = UiColor.Ink, FlatStyle = FlatStyle.Standard };
+            Font = new Font("Microsoft YaHei UI", 10), ItemHeight = S(32),
+            BackColor = SurfaceColor.Card, ForeColor = UiColor.Ink, FlatStyle = FlatStyle.Standard };
         box.Items.AddRange(options);
         return box;
     }
@@ -1035,11 +1212,28 @@ internal sealed partial class DashboardWindow : Form
         SavedCredential saved = null;
         try { saved = CredentialStore.Read(); } catch { }
 
-        CardPanel account = ColumnCard(100, 318, "left");
+        SchoolProfile school = SchoolStore.Current;
+        CardPanel schoolCard = PageCard(100, 92);
+        schoolCard.Controls.Add(new UiIcon { Symbol = UiSymbol.School, Bounds = R(20, 24, 44, 44) });
+        Label schoolTitle = Label(school.Chosen ? school.DisplayName : "还没有选择学校", 12, true, SurfaceColor.Ink, 78, 18, 400, 28);
+        Label schoolLine = Label(!school.Chosen ? "选好学校，自动登录和诊断才能用" : SchoolSystems.Name(school.system) + (school.PortalUri == null ? "" : " · " + school.PortalUri.Authority), 10, false, SurfaceColor.Muted, 79, 48, 500, 24);
+        schoolTitle.Name = "SettingsSchoolTitle"; schoolLine.Name = "SettingsSchoolLine";
+        FlatAction schoolOpen = Button(school.Chosen ? "更换或分享" : "选择学校", SurfaceColor.Card, SurfaceColor.Blue, 0, 25, 150, 42);
+        schoolOpen.Name = "SettingsOpenSchool"; schoolOpen.ForeColor = SurfaceColor.Blue; schoolOpen.Symbol = UiSymbol.School; schoolOpen.Click += delegate { ShowPage(SchoolPage); };
+        schoolCard.Controls.Add(schoolTitle); schoolCard.Controls.Add(schoolLine); schoolCard.Controls.Add(schoolOpen);
+        Action placeSchool = delegate
+        {
+            schoolOpen.Left = schoolCard.Width - S(24 + 150);
+            schoolTitle.Width = schoolLine.Width = Math.Max(1, schoolOpen.Left - schoolTitle.Left - S(16));
+        };
+        schoolCard.Resize += delegate { placeSchool(); };
+        placeSchool();
+
+        CardPanel account = ColumnCard(208, 318, "left");
         Label accountHeading = Heading(account, UiSymbol.User, "校园网账号");
         bool hasAccount = saved != null && !String.IsNullOrEmpty(saved.username);
         var accountState = new StatePill { Name = "AccountSavedState", Text = hasAccount ? "已保存 · " + saved.username : "尚未保存",
-            Font = new Font("Microsoft YaHei UI", 9.5f), ForeColor = hasAccount ? SurfaceColor.Green : SurfaceColor.Muted, BackColor = Color.White };
+            Font = new Font("Microsoft YaHei UI", 9.5f), ForeColor = hasAccount ? SurfaceColor.Green : SurfaceColor.Muted, BackColor = SurfaceColor.Card };
         accountState.Size = new Size(Math.Min(S(220), TextRenderer.MeasureText(accountState.Text, accountState.Font).Width + S(40)), S(28));
         account.Controls.Add(accountState);
         account.Controls.Add(Label("账号", 10, true, SurfaceColor.Ink, 24, 82, 60, 28));
@@ -1053,10 +1247,10 @@ internal sealed partial class DashboardWindow : Form
         account.Controls.Add(password);
         Label passwordHint = Label(hasAccount ? "留空表示不修改密码" : "第一次保存需要填写密码", 9, false, SurfaceColor.Muted, 90, 170, 300, 24);
         passwordHint.Name = "AccountPasswordHint"; account.Controls.Add(passwordHint);
-        Label carrierHint = Label("运营商线路在开户时与账号绑定，软件无法更改", 9, false, SurfaceColor.Muted, 24, 200, 400, 24);
+        Label carrierHint = Label(school.IsBuiltInUsc || !school.Chosen ? "运营商线路在开户时与账号绑定，软件无法更改" : "登录时要选运营商的，在「我的学校」里填账号后缀", 9, false, SurfaceColor.Muted, 24, 200, 400, 24);
         carrierHint.Name = "AccountCarrierHint"; account.Controls.Add(carrierHint);
         FlatAction test = Button("保存并测试登录", SurfaceColor.Blue, Color.White, 24, 246, 200, 44);
-        FlatAction save = Button("保存", Color.White, SurfaceColor.Blue, 236, 246, 120, 44);
+        FlatAction save = Button("保存", SurfaceColor.Card, SurfaceColor.Blue, 236, 246, 120, 44);
         test.Name = "AccountSaveAndTest"; test.TabIndex = 2; save.Name = "AccountSave"; save.TabIndex = 3; save.ForeColor = SurfaceColor.Blue;
         test.Click += delegate { if (SaveAccountPage(user, password)) RunLogin(false); };
         save.Click += delegate { SaveAccountPage(user, password); };
@@ -1072,7 +1266,7 @@ internal sealed partial class DashboardWindow : Form
             test.SetBounds(S(24), S(246), (int)(buttons * .62), S(44)); save.SetBounds(test.Right + S(12), S(246), buttons - test.Width - S(12), S(44));
         };
 
-        CardPanel online = ColumnCard(100, 318, "right");
+        CardPanel online = ColumnCard(208, 318, "right");
         Heading(online, UiSymbol.Shield, "自动保持在线");
         AddSettingsSwitch(online, 70, "Settings_KeepOnline", "自动保持在线", "开机登录、掉线重连并通知，关窗仍运行", s.autoLogin || s.priorityMode != "Off",
             delegate(bool value) { SaveKeepOnline(value, null, null, null); }, true);
@@ -1096,7 +1290,7 @@ internal sealed partial class DashboardWindow : Form
         online.Controls.Add(quick);
         online.Resize += delegate { mode.Width = interval.Width = Math.Max(S(160), online.Width - S(154)); };
 
-        CardPanel general = ColumnCard(434, 236, "left");
+        CardPanel general = ColumnCard(542, 284, "left");
         Heading(general, UiSymbol.Settings, "常规");
         AddSettingsSwitch(general, 70, "Settings_Tray", "关闭窗口时留在托盘", "开启后点 × 只收起窗口，可从托盘打开", s.minimizeToTray,
             delegate(bool value)
@@ -1113,26 +1307,33 @@ internal sealed partial class DashboardWindow : Form
                 try { SettingsRecord next = AppSettings.Load(); next.reduceAnimations = value; AppSettings.Save(next); UiMotion.Configure(value); }
                 catch (Exception ex) { ShowNotice("保存失败：" + ex.Message); SyncSettingsPage(false); }
             }, false);
+        general.Controls.Add(Label("外观", 10, true, SurfaceColor.Ink, 24, 231, 90, 28));
+        ComboBox look = Choice(130, 226, 260, new[] { "跟随系统", "浅色", "深色" });
+        look.Name = "SettingsTheme"; look.AccessibleName = "外观"; look.SelectedIndex = s.theme == "light" ? 1 : s.theme == "dark" ? 2 : 0;
+        look.SelectedIndexChanged += delegate { if (!updatingSettings) ChangeTheme(new[] { "auto", "light", "dark" }[Math.Max(0, look.SelectedIndex)]); };
+        general.Controls.Add(look);
+        general.Resize += delegate { look.Width = Math.Max(S(160), general.Width - S(154)); };
 
-        CardPanel tools = ColumnCard(434, 236, "right");
+        CardPanel tools = ColumnCard(542, 284, "right");
         Heading(tools, UiSymbol.Tools, "高级工具");
         Label toolsBody = Label("镜像测速与换源、多连接下载、DNS 设置。适合写代码、经常下载大文件的同学。", 10, false, SurfaceColor.Muted, 24, 70, 420, 50);
         toolsBody.Name = "SettingsToolsBody"; tools.Controls.Add(toolsBody);
         tools.Resize += delegate { toolsBody.Width = Math.Max(S(120), tools.Width - S(48)); };
-        FlatAction openTools = Button("打开高级工具", Color.White, SurfaceColor.Blue, 24, 132, 200, 42);
+        FlatAction openTools = Button("打开高级工具", SurfaceColor.Card, SurfaceColor.Blue, 24, 132, 200, 42);
         openTools.Name = "SettingsOpenTools"; openTools.ForeColor = SurfaceColor.Blue; openTools.Symbol = UiSymbol.External;
         openTools.Click += delegate { ShowPage(ToolsPage); };
         tools.Controls.Add(openTools);
 
-        CardPanel about = PageCard(686, 244);
+        CardPanel about = PageCard(842, 290);
         Heading(about, UiSymbol.Info, "关于" + AppName);
-        about.Controls.Add(Label(AppName + " " + VersionText + " · 学生开发的非官方工具，适用于南华大学校园网。", 10, false, SurfaceColor.Ink, 24, 66, 900, 26));
-        about.Controls.Add(Label("密码用 Windows 自带的加密保存在本机；不上传任何数据；除检查更新（GitHub）外只访问学校认证服务器，不改 MAC。", 10, false, SurfaceColor.Muted, 24, 94, 900, 26));
-        Label dataDir = Label("数据目录：" + AppPaths.Data, 9, false, SurfaceColor.Faint, 24, 120, 900, 24);
+        about.Controls.Add(Label(AppName + " " + VersionText + " · 学生开发的非官方工具，可以按学校配置使用。", 10, false, SurfaceColor.Ink, 24, 66, 900, 26));
+        Label privacy = Label("密码用 Windows 自带的加密保存在本机，只发给学校登录页。默认不上传数据：除检查更新（GitHub）和你自己打开的云端 AI 外，只访问学校登录页。锐捷、自己填接口和只诊断的学校，还会访问微软或小米的联网检测地址，判断有没有登录。", 10, false, SurfaceColor.Muted, 24, 94, 900, 48);
+        privacy.Name = "SettingsPrivacy"; privacy.AutoEllipsis = false; about.Controls.Add(privacy);
+        Label dataDir = Label("数据目录：" + AppPaths.Data, 9, false, SurfaceColor.Faint, 24, 166, 900, 24);
         dataDir.Name = "SettingsDataDir"; about.Controls.Add(dataDir);
-        FlatAction logs = Button("查看运行日志", Color.White, SurfaceColor.Ink, 24, 140, 150, 40);
+        FlatAction logs = Button("查看运行日志", SurfaceColor.Card, SurfaceColor.Ink, 24, 140, 150, 40);
         logs.Name = "SettingsOpenLogs"; logs.Click += delegate { OpenLog(); };
-        FlatAction checkEnvironment = Button("运行环境自检", Color.White, SurfaceColor.Ink, 186, 140, 150, 40);
+        FlatAction checkEnvironment = Button("运行环境自检", SurfaceColor.Card, SurfaceColor.Ink, 186, 140, 150, 40);
         checkEnvironment.Name = "SettingsEnvironmentCheck";
         checkEnvironment.Click += delegate
         {
@@ -1145,15 +1346,15 @@ internal sealed partial class DashboardWindow : Form
                 Ui(delegate { if (!checkEnvironment.IsDisposed) { checkEnvironment.Busy = false; checkEnvironment.Enabled = true; ShowNotice(result); } });
             });
         };
-        FlatAction portal = Button("打开认证页", Color.White, SurfaceColor.Ink, 348, 140, 150, 40);
+        FlatAction portal = Button("打开认证页", SurfaceColor.Card, SurfaceColor.Ink, 348, 140, 150, 40);
         portal.Name = "SettingsOpenPortal"; portal.Symbol = UiSymbol.External; portal.Click += delegate { OpenPortal(); };
-        FlatAction checkUpdate = Button("检查更新", Color.White, SurfaceColor.Ink, 510, 140, 130, 40);
+        FlatAction checkUpdate = Button("检查更新", SurfaceColor.Card, SurfaceColor.Ink, 510, 140, 130, 40);
         checkUpdate.Name = "SettingsCheckUpdate"; checkUpdate.Symbol = UiSymbol.Refresh;
         checkUpdate.Click += delegate { RunUpdateCheck(true); };
         about.Controls.Add(logs); about.Controls.Add(checkEnvironment); about.Controls.Add(portal); about.Controls.Add(checkUpdate);
-        foreach (FlatAction button in new[] { logs, checkEnvironment, portal, checkUpdate }) button.Top = S(146);
+        foreach (FlatAction button in new[] { logs, checkEnvironment, portal, checkUpdate }) button.Top = S(192);
         var autoUpdate = new UiCheck { Name = "SettingsAutoUpdate", Text = "每天自动检查一次新版本", Checked = s.updateCheck != false,
-            Location = UiScale.Pt(24, 198), Size = UiScale.Sz(260, 30), Font = new Font("Microsoft YaHei UI", 10), ForeColor = SurfaceColor.Ink, AccessibleName = "每天自动检查一次新版本" };
+            Location = UiScale.Pt(24, 244), Size = UiScale.Sz(260, 30), Font = new Font("Microsoft YaHei UI", 10), ForeColor = SurfaceColor.Ink, AccessibleName = "每天自动检查一次新版本" };
         autoUpdate.CheckedChanged += delegate
         {
             if (updatingSettings) return;
@@ -1162,7 +1363,7 @@ internal sealed partial class DashboardWindow : Form
         };
         about.Controls.Add(autoUpdate);
         updateStatus = new UiLink { Name = "SettingsUpdateStatus", Text = updateStatusText, Font = new Font(UiFont.Family, 9.5f),
-            Location = UiScale.Pt(300, 198), Size = UiScale.Sz(500, 30), TextAlign = ContentAlignment.MiddleLeft, ForeColor = updateStatusColor };
+            Location = UiScale.Pt(300, 244), Size = UiScale.Sz(500, 30), TextAlign = ContentAlignment.MiddleLeft, ForeColor = updateStatusColor };
         updateStatus.Click += delegate
         {
             UpdateCheckRecord record = UpdateChecker.LoadRecord();
@@ -1247,6 +1448,7 @@ internal sealed partial class DashboardWindow : Form
         {
             string username = account.Text.Trim();
             if (username.Length == 0) throw new InvalidOperationException("请填写校园网账号。");
+            if (!SchoolStore.Current.CanLogin) throw new InvalidOperationException(SchoolStore.Configured ? "这个学校设置为手动登录，不用保存账号。" : "请先在上面选择你的学校。");
             SettingsRecord previous = AppSettings.Load();
             string encryptedBackup = File.Exists(AppPaths.Secret) ? File.ReadAllText(AppPaths.Secret, Encoding.UTF8) : null;
             try
@@ -1269,7 +1471,7 @@ internal sealed partial class DashboardWindow : Form
             password.Clear();
             AppLog.Write("校园网账号已保存");
             ShowNotice("账号已保存，密码已加密保存在本机。");
-            InvalidatePage(SettingsPage); ShowPage(SettingsPage);
+            InvalidatePage(SettingsPage); InvalidatePage(SchoolPage); ShowPage(SettingsPage);
             return true;
         }
         catch (Exception ex) { ShowNotice("保存失败：" + ex.Message); return false; }
@@ -1304,13 +1506,15 @@ internal sealed partial class DashboardWindow : Form
             // The recovery timing is stored inside priorityMode, which is "Off"
             // while the switch is off; keep the choice on screen until it is on.
             if (!on && enabled == null && mode.HasValue) return;
-            if (on && !File.Exists(AppPaths.Secret))
+            if (on && !SchoolStore.Configured) throw new InvalidOperationException("请先选择你的学校。");
+            if (on && SchoolStore.Current.CanLogin && !File.Exists(AppPaths.Secret))
                 throw new InvalidOperationException("请先在左边保存校园网账号和密码。");
             if (!mode.HasValue) mode = SettingsChoice("SettingsMode");
             string chosen = mode.HasValue ? (mode.Value == 1 ? "Preferred" : "Smart") : (previous.priorityMode == "Preferred" ? "Preferred" : "Smart");
             var next = new SettingsRecord { autoLogin = on, priorityMode = on ? chosen : "Off",
                 quickRecheck = quick ?? (previous.quickRecheck != false), checkIntervalSeconds = interval ?? previous.checkIntervalSeconds,
-                carrier = previous.carrier, minimizeToTray = previous.minimizeToTray, reduceAnimations = previous.reduceAnimations };
+                carrier = previous.carrier, minimizeToTray = previous.minimizeToTray, reduceAnimations = previous.reduceAnimations,
+                updateCheck = previous.updateCheck, netcareCloud = previous.netcareCloud, netcareWatch = previous.netcareWatch, theme = previous.theme };
             AppSettings.Save(next);
             try
             {
@@ -1438,7 +1642,7 @@ internal sealed partial class DashboardWindow : Form
 
     private void DashboardFormClosing(object sender, FormClosingEventArgs e)
     {
-        if (e.CloseReason == CloseReason.UserClosing && !exitingFromTray && trayIcon != null)
+        if (e.CloseReason == CloseReason.UserClosing && !exitingFromTray && reopenPage == null && trayIcon != null)
         {
             e.Cancel = true;
             Hide();
@@ -1456,30 +1660,52 @@ internal sealed partial class DashboardWindow : Form
         catch (Exception ex) { AppLog.Write("后台监控未启动：" + ex.Message); }
     }
 
+    // Reading adapters, Wi-Fi and history files takes 10-20 ms each. That is done on
+    // another thread; the window thread only puts the results on screen.
+    private bool sampling, linkKnown;
     private void LiveTick(object sender, EventArgs e)
     {
-        try
-        {
-            SpeedSample sample = speedMonitor.Read();
-            lastSpeedSample = sample;
-            if (stabilityView != null) stabilityView.Monitor.SetTraffic(sample.AdapterName, sample.Download, sample.Upload);
-            ApplySpeedSample();
-        }
-        catch { if (HomeUiActive) heroDown.Text = "暂不可用"; }
         long elapsed = refreshClock.ElapsedMilliseconds;
         if (elapsed - lastDetailsMs >= 5000) {
-            lastDetailsMs = elapsed; RefreshNetworkDetails();
             PageSurface checkup;
             if (currentPage == CheckupPage && pageCache.TryGetValue(currentPage, out checkup)) RefreshDiagnosisNetwork(checkup.Panel);
         }
-        if (elapsed - lastWifiMs >= 2000) { lastWifiMs = elapsed; RefreshWifi(); }
-        if (elapsed - lastLogMs >= 10000) { lastLogMs = elapsed; RefreshRecentEvents(); RefreshQualityCard(false); RefreshOutageCard(false); }
+        if (!sampling)
+        {
+            bool details = elapsed - lastDetailsMs >= 5000 || !linkKnown, wireless = linkWireless, wifi = elapsed - lastWifiMs >= 2000;
+            sampling = true;
+            if (details) lastDetailsMs = elapsed;
+            if (wifi) lastWifiMs = elapsed;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                SpeedSample speed = null; LinkSnapshot link = null; WifiStatus signal = null; bool linkFailed = false;
+                try { speed = speedMonitor.Read(); } catch { }
+                if (details) try { link = PortalProbe.Link(); } catch { linkFailed = true; }
+                if (link != null) wireless = link.Wireless;
+                if (wifi && wireless) try { signal = WifiInfo.Current(); } catch { }
+                Ui(delegate
+                {
+                    sampling = false;
+                    if (speed == null) { if (HomeUiActive) heroDown.Text = "暂不可用"; }
+                    else
+                    {
+                        lastSpeedSample = speed;
+                        if (stabilityView != null) stabilityView.Monitor.SetTraffic(speed.AdapterName, speed.Download, speed.Upload);
+                        ApplySpeedSample();
+                    }
+                    if (link != null) ApplyLink(link); else if (linkFailed) { currentLinkState = LinkState.Disconnected; linkKnown = true; }
+                    if (wifi) ApplyWifiReading(signal);
+                    if (details) RefreshStatus();
+                });
+            });
+        }
+        if (elapsed - lastLogMs >= 10000) { lastLogMs = elapsed; RefreshHomeCards(); }
         // Well after start-up, so the first screen never waits on the network.
         if (!autoUpdateChecked && elapsed >= 15000) AutoCheckUpdates();
         if (currentLinkState == LinkState.Ready && elapsed - lastPingMs >= 30000)
         {
             lastPingMs = elapsed;
-            RunPing("210.43.112.9", false);
+            RunPing();
         }
         RefreshStatus();
         try
@@ -1507,6 +1733,11 @@ internal sealed partial class DashboardWindow : Form
     {
         WifiStatus wifi = null;
         try { if (linkWireless) wifi = WifiInfo.Current(); } catch { }
+        ApplyWifiReading(wifi);
+    }
+
+    private void ApplyWifiReading(WifiStatus wifi)
+    {
         if (wifi != null && wifiLastBssid != null && wifi.Bssid != wifiLastBssid) wifiRoamCount++;
         if (wifi != null) wifiLastBssid = wifi.Bssid;
         lastWifi = wifi;
@@ -1531,26 +1762,61 @@ internal sealed partial class DashboardWindow : Form
     {
         try
         {
-            LinkSnapshot link = PortalProbe.Link();
-            currentLinkState = link.State;
-            linkWireless = link.Wireless;
-            if (currentLinkIdentity != link.Identity)
-            {
-                currentLinkIdentity = link.Identity;
-                localPortal = PortalState.Unknown;
-                localObservedAt = DateTime.MinValue;
-                lastProbeMs = -60000;
-            }
+            ApplyLink(PortalProbe.Link());
         }
         catch { currentLinkState = LinkState.Disconnected; }
     }
+
+    private void ApplyLink(LinkSnapshot link)
+    {
+        linkKnown = true;
+        currentLinkState = link.State;
+        linkWireless = link.Wireless;
+        if (currentLinkIdentity == link.Identity) return;
+        currentLinkIdentity = link.Identity;
+        localPortal = PortalState.Unknown;
+        localObservedAt = DateTime.MinValue;
+        lastProbeMs = -60000;
+    }
+
+    // Recent events, network quality and drops: read elsewhere, shown here, and only
+    // when a file really changed.
+    private bool readingHome;
+    private void RefreshHomeCards()
+    {
+        if (!HomeUiActive || readingHome) return;
+        readingHome = true;
+        DateTime quality = qualityStamp, outage = outageStamp, day = outageDay; string slot = qualitySlot;
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            string[] events = null; HomeReading q = null, o = null;
+            try { events = ReadRecentEvents(); } catch { }
+            try { q = ReadQuality(quality, slot, false); } catch { }
+            try { o = ReadOutages(outage, day, false); } catch { }
+            Ui(delegate
+            {
+                readingHome = false;
+                if (!HomeUiActive) return;
+                if (events != null) ShowRecentEvents(events);
+                if (q != null) ShowQuality(q);
+                if (o != null) ShowOutages(o);
+            });
+        });
+    }
+    private sealed class HomeReading { internal DateTime Stamp, Day; internal string Slot; internal QualitySummary Quality; internal OutageSummary Outages; internal bool Recording; }
 
     private void RefreshStatus()
     {
         bool monitoring;
         try { monitoring = AppSettings.ParseMode(AppSettings.Load().priorityMode) != PriorityMode.Off; }
         catch { monitoring = false; }
+        if (startLiveServices && !linkKnown && SchoolStore.Configured) return;   // still "正在检查网络"
         string keep = monitoring ? "自动保持在线已开启" : "自动保持在线未开启";
+        if (!SchoolStore.Configured)
+        {
+            SetStatus("setup", "先选择你的学校", "可以自动识别，也可以粘贴同学分享的配置");
+            return;
+        }
         if (currentLinkState != LinkState.Ready)
         {
             SetStatus("disconnected", "网络未连接",
@@ -1624,20 +1890,32 @@ internal sealed partial class DashboardWindow : Form
         if (statusDetail.Text != detail) statusDetail.Text = detail;
         bool good = state == "online";
         bool warn = state == "auth-required" || state == "limited";
-        statusDetail.ForeColor = SurfaceColor.Muted;
         string glyph = good ? "✓" : state == "recovering" || state == "checking" || state == "confirming" ? "↻" : "!";
         if (statusIcon.Text != glyph) statusIcon.Text = glyph;
-        statusIcon.ForeColor = good ? UiColor.Green : warn ? Color.FromArgb(138, 92, 18) : state == "disconnected" ? SurfaceColor.Muted : UiColor.Blue;
-        bool showRepair = warn || state == "unknown" && localObservedAt != DateTime.MinValue;
+        statusIcon.ForeColor = good ? UiColor.Green : warn ? SurfaceColor.Amber : state == "disconnected" ? SurfaceColor.Muted : UiColor.Blue;
+        Color[] tone = HeroColors(state);
+        if (hero.Gradient == null || hero.Gradient[0] != tone[0]) { hero.Gradient = tone; hero.Invalidate(true); }
+        bool showRepair = (warn || state == "unknown" && localObservedAt != DateTime.MinValue) && SchoolStore.Configured;
+        string repairText = SchoolStore.Current.system == SchoolSystems.Manual ? "打开登录页" : "重新认证";
+        if (repairButton.Text != repairText) repairButton.Text = repairText;
+        string detectText = SchoolStore.Configured ? "立即检测" : "选择学校";
+        if (loginButton.Text != detectText) { loginButton.Text = detectText; loginButton.Symbol = SchoolStore.Configured ? UiSymbol.Refresh : UiSymbol.School; }
+        // The useful next step is the solid button.
+        repairButton.Hero = showRepair ? FlatAction.HeroTone.Solid : FlatAction.HeroTone.Glass;
+        loginButton.Hero = showRepair ? FlatAction.HeroTone.Glass : FlatAction.HeroTone.Solid;
         if (repairButton.Visible != showRepair) { repairButton.Visible = showRepair; LayoutHeroText(); }
     }
 
     private void RefreshRecentEvents()
     {
         if (!HomeUiActive) return;
-        try
-        {
-            if (!File.Exists(AppPaths.Log)) return;
+        try { string[] lines = ReadRecentEvents(); if (lines != null) ShowRecentEvents(lines); }
+        catch { /* Another process may be appending to the shared log. */ }
+    }
+
+    private static string[] ReadRecentEvents()
+    {
+            if (!File.Exists(AppPaths.Log)) return null;
             var friendly = new List<string>();
             foreach (string line in AppLog.ReadTail(AppPaths.Log, 65536))
             {
@@ -1647,15 +1925,18 @@ internal sealed partial class DashboardWindow : Form
                 if (friendly.Count > 0 && friendly[friendly.Count - 1].Substring(6) == text.Substring(6)) friendly[friendly.Count - 1] = text;
                 else friendly.Add(text);
             }
-            string[] lines = Enumerable.Reverse(friendly).Take(recentLines.Length).ToArray();
+            return Enumerable.Reverse(friendly).Take(5).ToArray();
+    }
+
+    private void ShowRecentEvents(string[] lines)
+    {
             for (int i = 0; i < recentLines.Length; i++)
             {
-                recentLines[i].Text = i < lines.Length ? "●   " + lines[i] : (i == 0 ? "还没有记录。登录、掉线和自动恢复都会显示在这里。" : "");
+                string text = i < lines.Length ? "●   " + lines[i] : (i == 0 ? "还没有记录。登录、掉线和自动恢复都会显示在这里。" : "");
+                if (recentLines[i].Text != text) recentLines[i].Text = text;
                 recentLines[i].ForeColor = i < lines.Length && (lines[i].Contains("失效") || lines[i].Contains("失败") || lines[i].Contains("暂停"))
-                    ? Color.FromArgb(154, 95, 18) : i < lines.Length ? UiColor.Ink : SurfaceColor.Muted;
+                    ? SurfaceColor.Amber : i < lines.Length ? UiColor.Ink : SurfaceColor.Muted;
             }
-        }
-        catch { /* Another process may be appending to the shared log. */ }
     }
 
     // Turns technical log lines into short, plain sentences; noise returns null.
@@ -1737,11 +2018,15 @@ internal sealed partial class DashboardWindow : Form
     }
 
     private void RunLogin(bool confirmFirst) { RunLogin(confirmFirst, null); }
+    private void RunLogin(bool confirmFirst, FlatAction source) { RunLogin(confirmFirst, source, null); }
 
-    private void RunLogin(bool confirmFirst, FlatAction source)
+    // done receives the login result once the buttons are usable again; -1 when nothing was submitted.
+    private void RunLogin(bool confirmFirst, FlatAction source, Action<int> done)
     {
-        if (authenticating) { ShowNotice("认证正在进行，请等一下。"); return; }
-        if (!File.Exists(AppPaths.Secret)) { ShowNotice("请先在“设置”里保存校园网账号和密码。"); return; }
+        if (authenticating) { ShowNotice("认证正在进行，请等一下。"); if (done != null) done(-1); return; }
+        if (!SchoolStore.Configured) { ShowNotice("请先选择你的学校。"); ShowPage(SchoolPage); if (done != null) done(-1); return; }
+        if (!SchoolStore.Current.CanLogin) { OpenPortal(); ShowNotice("这个学校设置为手动登录，已打开登录页"); if (done != null) done(-1); return; }
+        if (!File.Exists(AppPaths.Secret)) { ShowNotice("请先在“设置”里保存校园网账号和密码。"); if (done != null) done(-1); return; }
         authenticating = true;
         loginButton.Enabled = false;
         repairButton.Enabled = false; repairButton.Busy = true;
@@ -1771,8 +2056,8 @@ internal sealed partial class DashboardWindow : Form
                 code = CampusLogin.Run(true);
                 message = code == 0 ? "校园网已在线或登录成功。" :
                     code == 3 ? "已经有登录任务在进行，请稍后再试。" :
-                    code == 2 ? "学校要求人工处理（如验证码或改密码），已暂停自动登录。请打开认证页处理后，在设置里重新保存密码。" :
-                    code == 4 ? "登录尝试太频繁，10 分钟后再试。" : "登录没有成功，可以查看运行日志。";
+                    code == 2 ? (CampusLogin.LastRefused ? "登录被学校拒绝，已暂停自动登录。\n" + CampusLogin.LastProblem + "\n处理好后重新填写密码。" : CampusLogin.LastProblem ?? "需要你处理一下，可以查看运行日志。") :
+                    code == 4 ? "登录尝试太频繁，10 分钟后再试。" : "登录没有成功。" + (CampusLogin.LastProblem ?? "可以查看运行日志。");
                 if (code == 0) ConnectionMonitor.NotifyManualLogin();
             }
             catch (Exception ex) { message = "认证操作失败：" + ex.Message; }
@@ -1788,6 +2073,7 @@ internal sealed partial class DashboardWindow : Form
                 RefreshRecentEvents();
                 ShowNotice(message);
                 if (code == 0) ProbeInBackground(false);
+                if (done != null) done(code);
             });
         });
     }
@@ -1812,8 +2098,7 @@ internal sealed partial class DashboardWindow : Form
             {
                 diagnosing = false; lastDiagnosis = result;
                 currentFix = fix; fixAdapter = link == null ? null : link.AdapterName;
-                arrangedPage = null; ArrangePages();
-                RenderDiagnosisState();
+                RearrangeShown(null, RenderDiagnosisState);
             });
         });
     }
@@ -1906,26 +2191,25 @@ internal sealed partial class DashboardWindow : Form
         {
             string state = lastDiagnosis.States[i];
             diagnosisStates[i].Text = state; diagnosisDetails[i].Text = lastDiagnosis.Details[i];
-            diagnosisStates[i].ForeColor = state == "正常" ? UiColor.Green : state == "未检测" || state == "无法判断" ? UiColor.Muted : Color.FromArgb(145, 99, 22);
+            diagnosisStates[i].ForeColor = state == "正常" ? UiColor.Green : state == "未检测" || state == "无法判断" ? UiColor.Muted : SurfaceColor.Amber;
         }
     }
 
-    private void RunPing(string host, bool popup)
+    // The figure on the home page: the school's server, or the gateway when it stays silent.
+    private void RunPing()
     {
         ThreadPool.QueueUserWorkItem(delegate
         {
-            string result;
+            string text = "无响应";
             try
             {
-                using (var ping = new Ping())
-                {
-                    PingReply reply = ping.Send(host, 2000);
-                    result = reply.Status == IPStatus.Success ? host + " 延迟 " + reply.RoundtripTime + " ms" : host + " Ping：" + reply.Status;
-                    Ui(delegate { pingText.Text = reply.Status == IPStatus.Success ? reply.RoundtripTime + " ms" : "无响应"; });
-                }
+                var probe = new CampusOnlyProbe();
+                CampusProbeResult reply = probe.Ping(CampusTargets.Portal, CancellationToken.None);
+                if (!reply.Milliseconds.HasValue) reply = probe.Ping(CampusTargets.Gateway(PortalProbe.Link()) ?? "", CancellationToken.None);
+                if (reply.Milliseconds.HasValue) text = reply.Milliseconds + " ms";
             }
-            catch (Exception ex) { result = "Ping 失败：" + ex.Message; }
-            if (popup) Ui(delegate { ShowNotice(result); });
+            catch { }
+            Ui(delegate { pingText.Text = text; });
         });
     }
 
@@ -1934,7 +2218,7 @@ internal sealed partial class DashboardWindow : Form
         if (output.Tag != null) return;
         string host = (rawHost ?? "").Trim();
         if (ping && !CampusTargets.Allowed(host))
-        { output.Text = "只能检测校内地址（10.x、172.16-31.x、192.168.x）和学校认证服务器 " + CampusTargets.Portal + "。"; return; }
+        { output.Text = "只能检测校内地址（10.x、172.16-31.x、192.168.x）和学校认证服务器 " + CampusTargets.PortalName + "。"; return; }
         output.Tag = true;
         foreach (FlatAction button in buttons) button.Enabled = false;
         if (buttons.Length > 0) buttons[ping ? 0 : Math.Min(1, buttons.Length - 1)].Busy = true;
@@ -1978,7 +2262,9 @@ internal sealed partial class DashboardWindow : Form
 
     private void OpenPortal()
     {
-        try { Process.Start(new ProcessStartInfo("http://210.43.112.9/") { UseShellExecute = true }); }
+        // Without a known address, a plain page lets the network itself show its login page.
+        string address = String.IsNullOrEmpty(SchoolStore.Current.portal) ? "http://www.msftconnecttest.com/redirect" : SchoolStore.Current.portal;
+        try { Process.Start(new ProcessStartInfo(address) { UseShellExecute = true }); }
         catch (Exception ex) { ShowNotice("无法打开认证页：" + ex.Message); }
     }
 
