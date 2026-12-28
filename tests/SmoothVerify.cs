@@ -34,6 +34,8 @@ internal static class SmoothVerify
     {
         var info = new ScrollInfo { Size = 28, Mask = 4, Pos = position }; SetScrollInfo(page.Handle, 1, ref info, true);
         SendMessage(page.Handle, 0x0115, new IntPtr(5), IntPtr.Zero);
+        // With "show window contents while dragging" off, a page moves only when the thumb is let go.
+        if (!SystemInformation.DragFullWindows) SendMessage(page.Handle, 0x0115, new IntPtr(4), IntPtr.Zero);
     }
 
     private static Bitmap Shot(Control c)
